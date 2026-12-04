@@ -1,0 +1,70 @@
+name: Build and publish Docker image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/docker.yml
+      - Dockerfile
+      - .dockerignore
+      - package.json
+      - '*.mjs'
+      - public/**
+      - test/**
+      - unraid/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ingress-atlas-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/jfb3rg/ingress-atlas
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.licenses=MIT" \
+            -t "$IMAGE:$GITHUB_SHA" .
+
+      - name: Run parser tests
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
+            "$IMAGE:$GITHUB_SHA" node --test
+
+      - name: Check container startup and writable storage
+        run: |
+          docker run -d --name ingress-atlas-smoke \
+            --cap-drop=ALL --security-opt=no-new-privileges:true \
+            --mount type=volume,source=atlas-smoke-data,target=/data \
+            -e GATEWAY_IP=127.0.0.1 \
+            -p 127.0.0.1:18091:8080 "$IMAGE:$GITHUB_SHA"
+          if ! curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:18091/health; then
+            docker logs ingress-atlas-smoke
+            exit 1
+          fi
+
+      - name: Publish image to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
+          docker push "$IMAGE:latest"

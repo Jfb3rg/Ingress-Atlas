@@ -1,6 +1,6 @@
 services:
   ingress-atlas:
-    build: .
+    image: ghcr.io/jfb3rg/ingress-atlas:latest
     restart: unless-stopped
     ports:
       - "${ATLAS_BIND_IP:-0.0.0.0}:${ATLAS_WEB_PORT:-8080}:8080/tcp"
