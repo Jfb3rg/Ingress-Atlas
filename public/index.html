@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Ingress Atlas</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <div class="brand"><img src="/icon.svg" width="43" height="43" alt=""><div><strong>Ingress Atlas</strong><small>UniFi · UCG Fiber</small></div></div>
+      <span class="status" id="status" role="status">Ansluter</span>
+    </div>
+  </header>
+  <main>
+    <div class="heading">
+      <div><h1>Trafiköversikt</h1><p>Blockerad inkommande trafik</p></div>
+      <nav aria-label="Tidsintervall">
+        <button data-period="15m" aria-pressed="true">15 min</button>
+        <button data-period="1h" aria-pressed="false">1 timme</button>
+        <button data-period="24h" aria-pressed="false">24 timmar</button>
+      </nav>
+    </div>
+    <section class="metrics" aria-label="Sammanfattning">
+      <div class="card"><span>Blockeringar</span><strong id="count">—</strong></div>
+      <div class="card"><span>Unika källor</span><strong id="sources">—</strong></div>
+      <div class="card"><span>Länder</span><strong id="countries">—</strong></div>
+      <div class="card"><span>IPS-blockeringar</span><strong id="ips">—</strong></div>
+    </section>
+    <div class="content">
+      <section class="panel map-panel">
+        <header class="section-head"><h2>Världskarta</h2><span id="map-count" class="muted"></span></header>
+        <div class="map">
+          <img src="/world.svg" alt="">
+          <svg id="arcs" viewBox="0 0 1000 500" aria-hidden="true"></svg>
+          <div id="map-note" class="map-note" hidden></div>
+        </div>
+        <div class="legend"><span><i></i>Brandvägg</span><span><i></i>IPS</span><span><i></i>Din region</span></div>
+      </section>
+      <aside class="rankings" aria-label="Topplistor">
+        <section class="panel ranking"><h2>Länder</h2><ol id="country"></ol></section>
+        <section class="panel ranking"><h2>Destinationsportar</h2><ol id="port"></ol></section>
+        <section class="panel ranking"><h2>Käll-IP</h2><ol id="source"></ol></section>
+      </aside>
+    </div>
+    <section class="panel history">
+      <header class="section-head"><h2>Senaste händelser</h2><span id="last-seen" class="muted"></span></header>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tid</th><th>Käll-IP</th><th>Plats</th><th>Port</th><th>Typ</th></tr></thead>
+          <tbody id="events"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="no-events" hidden>Inga händelser under den valda perioden.</p>
+    </section>
+  </main>
+  <dialog id="details">
+    <div class="section-head"><h2>Händelse</h2><form method="dialog"><button aria-label="Stäng">Stäng</button></form></div>
+    <dl id="detail-items"></dl>
+    <a id="abuse-link" target="_blank" rel="noopener noreferrer">Öppna i AbuseIPDB ↗</a>
+  </dialog>
+</body>
+</html>

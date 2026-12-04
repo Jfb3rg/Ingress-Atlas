@@ -1,0 +1,29 @@
+services:
+  ingress-atlas:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${ATLAS_BIND_IP:-0.0.0.0}:${ATLAS_WEB_PORT:-8080}:8080/tcp"
+      - "${ATLAS_BIND_IP:-0.0.0.0}:${ATLAS_SYSLOG_PORT:-5514}:5514/udp"
+    environment:
+      GATEWAY_IP: "${GATEWAY_IP:-}"
+      DEMO_MODE: "${DEMO_MODE:-0}"
+      HOME_LAT: "${HOME_LAT:-62}"
+      HOME_LON: "${HOME_LON:-15}"
+      RETENTION_DAYS: "${RETENTION_DAYS:-7}"
+      WAN_INTERFACES: "${WAN_INTERFACES:-}"
+      WAN_DESTINATIONS: "${WAN_DESTINATIONS:-}"
+      EXCLUDED_IPS: "${EXCLUDED_IPS:-}"
+    volumes:
+      - atlas-data:/data
+      - "${ATLAS_GEO_DIR:-./geo}:/geo:ro"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+
+volumes:
+  atlas-data:

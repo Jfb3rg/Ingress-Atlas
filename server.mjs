@@ -1,0 +1,167 @@
+import { createSocket } from 'node:dgram';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { isIP } from 'node:net';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { ipList, parseUniFi } from './unifi.mjs';
+
+const env = process.env;
+const demo = env.DEMO_MODE === '1';
+const data = env.DATA_DIR ?? './data';
+const gateway = env.GATEWAY_IP ?? '';
+const udpPort = Number(env.SYSLOG_PORT ?? 5514);
+const webPort = Number(env.WEB_PORT ?? 8080);
+const days = Number(env.RETENTION_DAYS ?? 7);
+const home = [Number(env.HOME_LON ?? 15), Number(env.HOME_LAT ?? 62)];
+if (!demo && isIP(gateway) !== 4) throw new Error('Ange routerns IPv4-adress i GATEWAY_IP.');
+if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error('RETENTION_DAYS måste vara 1–365.');
+if (!home.every(Number.isFinite) || Math.abs(home[0]) > 180 || Math.abs(home[1]) > 90) {
+  throw new Error('HOME_LON/HOME_LAT ligger utanför kartan.');
+}
+const options = {
+  excluded: ipList(env.EXCLUDED_IPS),
+  destinations: ipList(env.WAN_DESTINATIONS),
+  wanInterfaces: new Set((env.WAN_INTERFACES ?? '').split(',').map(item => item.trim()).filter(Boolean)),
+};
+
+const assets = new Map([
+  ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/style.css', ['style.css', 'text/css; charset=utf-8']],
+  ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/world.svg', ['world.svg', 'image/svg+xml']],
+  ['/icon.svg', ['icon.svg', 'image/svg+xml']],
+].map(([url, [name, type]]) => [url, [readFileSync(new URL('./public/' + name, import.meta.url)), type]]));
+
+if (!demo) mkdirSync(data, { recursive: true });
+const database = new DatabaseSync(demo ? ':memory:' : join(data, 'atlas.sqlite'));
+database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=3000;');
+database.exec([
+  'CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL,',
+  'destination TEXT, protocol TEXT, port INTEGER, kind TEXT NOT NULL, label TEXT,',
+  'country TEXT, city TEXT, network TEXT, lon REAL, lat REAL);',
+  'CREATE INDEX IF NOT EXISTS events_ts ON events(ts);',
+].join(' '));
+const insert = database.prepare([
+  'INSERT INTO events (ts, source, destination, protocol, port, kind, label, country, city, network, lon, lat)',
+  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+].join(' '));
+const stats = database.prepare([
+  'SELECT COUNT(*) AS count, COUNT(DISTINCT source) AS sources, COUNT(DISTINCT country) AS countries,',
+  "COALESCE(SUM(kind = 'ips'), 0) AS ips FROM events WHERE ts >= ?",
+].join(' '));
+const latest = database.prepare('SELECT * FROM events WHERE ts >= ? ORDER BY ts DESC, id DESC LIMIT 50');
+const mapped = database.prepare('SELECT id, source, lon, lat, kind FROM events WHERE ts >= ? AND lon IS NOT NULL AND lat IS NOT NULL ORDER BY ts DESC, id DESC LIMIT 70');
+const ranking = Object.fromEntries(['country', 'port', 'source'].map(field => [
+  field,
+  database.prepare('SELECT ' + field + ' AS label, count(*) AS count FROM events WHERE ts >= ? AND ' +
+    field + ' IS NOT NULL GROUP BY ' + field + ' ORDER BY count DESC, label LIMIT 6'),
+]));
+const removeOld = database.prepare('DELETE FROM events WHERE ts < ?');
+function retain() {
+  removeOld.run(Date.now() - days * 86_400_000);
+}
+retain();
+setInterval(retain, 3_600_000).unref();
+
+const geoDir = env.GEO_DIR ?? data;
+let cityDb;
+let asnDb;
+async function loadGeo() {
+  const city = join(geoDir, 'GeoLite2-City.mmdb');
+  const asn = join(geoDir, 'GeoLite2-ASN.mmdb');
+  if (!existsSync(city) && !existsSync(asn)) return;
+  const { open } = await import('maxmind');
+  if (existsSync(city)) cityDb = await open(city);
+  if (existsSync(asn)) asnDb = await open(asn);
+}
+if (!demo) await loadGeo();
+
+function save(event, ts, geo = {}) {
+  insert.run(ts, event.source, event.destination, event.protocol, event.port, event.kind, event.label,
+    geo.country ?? null, geo.city ?? null, geo.network ?? null, geo.lon ?? null, geo.lat ?? null);
+}
+function geolocate(source) {
+  const city = cityDb?.get(source);
+  const country = city?.country;
+  return {
+    country: country?.iso_code,
+    city: city?.city?.names?.en,
+    network: asnDb?.get(source)?.autonomous_system_organization,
+    lon: city?.location?.longitude,
+    lat: city?.location?.latitude,
+  };
+}
+const demoPlaces = [
+  ['203.0.113.22', 'US', 'New York', -74, 40.7, 443],
+  ['203.0.113.34', 'BR', 'São Paulo', -46.6, -23.5, 22],
+  ['198.51.100.71', 'JP', 'Tokyo', 139.7, 35.7, 3389],
+  ['192.0.2.91', 'SG', 'Singapore', 103.8, 1.35, 8443],
+  ['198.51.100.52', 'DE', 'Frankfurt', 8.68, 50.1, 80],
+  ['192.0.2.21', 'CA', 'Toronto', -79.4, 43.7, 443],
+  ['203.0.113.95', 'ZA', 'Kapstaden', 18.4, -33.9, 22],
+];
+function example(i, ts) {
+  const [source, country, city, lon, lat, port] = demoPlaces[(i * 3 + Math.floor(i / 11)) % demoPlaces.length];
+  const kind = i % 9 === 0 ? 'ips' : 'firewall';
+  save({ source, destination: '192.0.2.1', protocol: 'TCP', port, kind,
+    label: kind === 'ips' ? 'Exempel på IPS-signatur' : 'Extern trafik blockerad' },
+  ts, { country, city, lon, lat, network: 'Exempelnät' });
+}
+let received = 0;
+let stored = 0;
+let lastSeen = null;
+if (demo) {
+  const now = Date.now();
+  for (let i = 0; i < 245; i++) example(i, now - (i < 45 ? i * 18_000 : 810_000 + (i - 45) * 405_000));
+  let i = 245;
+  setInterval(() => example(i++, Date.now()), 8500).unref();
+} else {
+  const udp = createSocket('udp4');
+  udp.on('message', (message, sender) => {
+    if (sender.address !== gateway) return;
+    received++;
+    lastSeen = Date.now();
+    // Bound accepted work and never retain the original syslog message.
+    for (const line of message.toString('utf8', 0, 16384).split(/\r?\n/).slice(0, 16)) {
+      const event = parseUniFi(line, options);
+      if (!event) continue;
+      save(event, lastSeen, geolocate(event.source));
+      stored++;
+    }
+  });
+  udp.on('error', error => {
+    console.error('Syslog:', error.message);
+    process.exit(1);
+  });
+  await new Promise(resolve => udp.bind(udpPort, '0.0.0.0', resolve));
+  console.log('Syslog UDP ' + udpPort + ' från ' + gateway);
+}
+const windows = { '15m': 900_000, '1h': 3_600_000, '24h': 86_400_000 };
+
+function json(response, value, status = 200) {
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  response.end(JSON.stringify(value));
+}
+createServer((request, response) => {
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('Referrer-Policy', 'no-referrer');
+  response.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+  if (request.method !== 'GET' || !request.url?.startsWith('/')) return json(response, { error: 'Ej tillåtet' }, 405);
+  const url = new URL('http://localhost' + request.url);
+  if (url.pathname === '/health') return json(response, { ok: true, demo, received, stored, lastSeen });
+  if (url.pathname === '/api/overview') {
+    const period = url.searchParams.get('period') ?? '15m';
+    if (!Object.hasOwn(windows, period)) return json(response, { error: 'Okänd period' }, 400);
+    const since = Date.now() - windows[period];
+    return json(response, {
+      demo, geo: demo || Boolean(cityDb), home, received, stored, lastSeen,
+      totals: stats.get(since), events: latest.all(since), points: mapped.all(since),
+      rankings: Object.fromEntries(Object.entries(ranking).map(([field, query]) => [field, query.all(since)])),
+    });
+  }
+  const asset = assets.get(url.pathname);
+  if (!asset) return json(response, { error: 'Sidan finns inte' }, 404);
+  response.writeHead(200, { 'Content-Type': asset[1] });
+  response.end(asset[0]);
+}).listen(webPort, '0.0.0.0', () => console.log('Ingress Atlas HTTP ' + webPort));
