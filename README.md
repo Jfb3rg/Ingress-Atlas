@@ -4,7 +4,7 @@ Ingress Atlas visar blockerad inkommande trafik från en UniFi Cloud Gateway Fib
 
 ## Starta på Unraid
 
-Hämta det privata repot till en plats på en Unraid-share där Docker Compose är tillgängligt. GitHub-autentisering behövs för att hämta koden.
+Hämta repot till en plats på en Unraid-share där Docker Compose är tillgängligt.
 
 ```sh
 git clone https://github.com/Jfb3rg/Ingress-Atlas.git
@@ -42,3 +42,7 @@ Sätt `DEMO_MODE=1` i `.env` och kör `docker compose up -d --build`. Appen visa
 Med Node.js 24 går det även att köra `node --test` och starta demon direkt med `DEMO_MODE=1 node server.mjs` i ett POSIX-skal.
 
 Kartunderlag: [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/).
+
+## License
+
+Ingress Atlas släpps under [MIT-licensen](LICENSE).
