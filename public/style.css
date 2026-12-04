@@ -33,11 +33,19 @@ nav button:hover,dialog button:hover{color:white;background:#193142}
 h2{font-size:15px;font-weight:650}
 .map{position:relative;overflow:hidden;aspect-ratio:2;background:radial-gradient(ellipse at 51% 47%,#122b3d 3%,#081825 82%)}
 .map:before{content:"";position:absolute;inset:0;background-image:linear-gradient(#548aa313 1px,transparent 1px),linear-gradient(90deg,#548aa313 1px,transparent 1px);background-size:5% 10%;pointer-events:none}
-.map img,.map svg{position:absolute;inset:0;width:100%;height:100%}
+.map svg{position:absolute;top:50%;left:0;transform:translateY(-50%);width:100%;height:auto;aspect-ratio:2;touch-action:pan-y}
+.map svg:focus-visible{outline:2px solid var(--cyan);outline-offset:-2px}
+.map svg[data-zoomed]{cursor:grab;touch-action:none}
+.map svg[data-dragging]{cursor:grabbing}
+.map-controls{position:absolute;top:8px;right:8px;display:grid;gap:4px}
+.map-controls button{width:34px;height:34px;border:1px solid #325062;border-radius:6px;background:#0b1c2a;color:var(--text);font-size:19px;line-height:1}
+.map-controls button:hover:not(:disabled){background:#203644}
+.map-controls button:disabled{opacity:.55;cursor:default}
+#country-labels{fill:#c4d5df;stroke:#0a1a28;paint-order:stroke;font-weight:600;pointer-events:none;user-select:none}
 .map-note{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);padding:5px 12px;border:1px solid #325062;border-radius:6px;background:#0b1c2aef;color:#cbdae3;font-size:12px;text-align:center;width:max-content;max-width:92%}
-.route{fill:none;stroke:var(--orange);stroke-width:1.15;opacity:.38;pointer-events:none}
+.route{fill:none;stroke:var(--orange);stroke-width:calc(1.15 * var(--map-inverse-zoom,1));opacity:.38;pointer-events:none}
 .route.ips{stroke:var(--purple)}
-.route-pulse{stroke-width:2.1;stroke-linecap:round;stroke-dasharray:.11 .05 .025 .815;opacity:.85;animation:travel 3s linear infinite}
+.route-pulse{stroke-width:calc(2.1 * var(--map-inverse-zoom,1));stroke-linecap:round;stroke-dasharray:.11 .05 .025 .815;opacity:.85;animation:travel 3s linear infinite}
 .route-group:nth-child(3n+1) .route-pulse{animation-delay:-.9s}
 .route-group:nth-child(3n+2) .route-pulse{animation-delay:-1.8s}
 @keyframes travel{to{stroke-dashoffset:-1}}

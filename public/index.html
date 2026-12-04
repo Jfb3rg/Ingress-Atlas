@@ -44,11 +44,17 @@
       <section class="panel map-panel">
         <header class="section-head"><h2>Världskarta</h2><span id="map-count" class="muted"></span></header>
         <div class="map">
-          <img src="/world.svg" alt="">
-          <svg viewBox="0 0 1000 500" role="group" aria-label="Klickbara platser för rapporterad trafik">
+          <svg id="map-view" viewBox="0 0 1000 500" role="group" tabindex="0" aria-label="Världskarta med klickbara trafikplatser. Använd plus och minus för att zooma och piltangenterna för att flytta kartan.">
+            <image href="/world.svg" width="1000" height="500" aria-hidden="true"></image>
             <g id="arcs" aria-hidden="true"></g>
+            <g id="country-labels" aria-hidden="true"></g>
             <g id="markers"></g>
           </svg>
+          <div class="map-controls" role="group" aria-label="Kartzoom">
+            <button type="button" id="zoom-in" aria-label="Zooma in" title="Zooma in">+</button>
+            <button type="button" id="zoom-out" aria-label="Zooma ut" title="Zooma ut" disabled>−</button>
+            <button type="button" id="zoom-reset" aria-label="Återställ kartan" title="Återställ kartan" disabled>↺</button>
+          </div>
           <div id="map-note" class="map-note" hidden></div>
         </div>
         <div class="legend"><span><i></i>Blockerat</span><span><i></i>IPS-blockerat</span><span><i></i>Tillåtet</span><span><i></i>Ej klassat</span><span><i></i>Din region</span><a id="geo-credit" hidden href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">Geodata från DB-IP</a></div>

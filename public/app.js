@@ -5,8 +5,21 @@ const format = new Intl.NumberFormat('sv-SE');
 const countries = new Intl.DisplayNames(['sv'], {type: 'region'});
 const clock = new Intl.DateTimeFormat('sv-SE', {timeStyle: 'medium'});
 const stamp = new Intl.DateTimeFormat('sv-SE', {dateStyle: 'short', timeStyle: 'short'});
+const mapView = get('map-view');
+const labelLayer = get('country-labels');
 const arcLayer = get('arcs');
 const markerLayer = get('markers');
+const zoomIn = get('zoom-in');
+const zoomOut = get('zoom-out');
+const zoomReset = get('zoom-reset');
+const mapWidth = 1000;
+const mapHeight = 500;
+const maxZoom = 12;
+const zoomStep = Math.SQRT2;
+const view = { x: 0, y: 0, zoom: 1 };
+let labels = [];
+let drag;
+let homeMarker;
 const routeNodes = new Map();
 const markerNodes = new Map();
 const markerEvents = new Map();
@@ -52,6 +65,122 @@ function project(lon, lat) {
   return [500 + lon * (2.68 - .83 * (lat / 90) ** 2), 260 - lat * 2.83];
 }
 
+function drawCountryLabels() {
+  const scale = mapView.getScreenCTM()?.a;
+  if (!scale) return;
+  const width = mapWidth / view.zoom;
+  const height = mapHeight / view.zoom;
+  const labelHeight = 15 / scale;
+  const occupied = [];
+  labelLayer.setAttribute('font-size', 12 / scale);
+  labelLayer.setAttribute('stroke-width', 2.5 / scale);
+  for (const {x, y, minZoom, pixelWidth, node} of labels) {
+    const halfWidth = (pixelWidth / 2 + 3) / scale;
+    const left = x - halfWidth;
+    const right = x + halfWidth;
+    const top = y - labelHeight / 2;
+    const bottom = y + labelHeight / 2;
+    const visible = view.zoom >= minZoom &&
+      left >= view.x && right <= view.x + width && top >= view.y && bottom <= view.y + height &&
+      !occupied.some(box => left < box.right && right > box.left && top < box.bottom && bottom > box.top);
+    node.style.display = visible ? '' : 'none';
+    if (visible) occupied.push({left, right, top, bottom});
+  }
+}
+
+async function loadCountryLabels() {
+  const response = await fetch('/country-labels.json');
+  if (!response.ok) return;
+  const measure = document.createElement('canvas').getContext('2d');
+  measure.font = '600 12px system-ui, sans-serif';
+  labels = (await response.json()).map(([name, lon, lat, priority]) => {
+    const [x, y] = project(lon, lat);
+    const node = svg('text', {x, y, 'text-anchor':'middle', 'dominant-baseline':'central'});
+    node.textContent = name;
+    return {x, y, minZoom: 2 ** (priority - 2) / 2, pixelWidth: measure.measureText(name).width, node};
+  });
+  labelLayer.append(...labels.map(({node}) => node));
+  drawCountryLabels();
+}
+
+function positionMarker({x, y, node}) {
+  node.setAttribute('transform', 'translate(' + x + ' ' + y + ') scale(' + 1 / view.zoom + ')');
+  if (!node.classList.contains('map-marker')) return;
+  const visible = x >= view.x && x <= view.x + mapWidth / view.zoom &&
+    y >= view.y && y <= view.y + mapHeight / view.zoom;
+  node.setAttribute('tabindex', visible ? '0' : '-1');
+}
+
+function setMapView(zoom, x, y) {
+  const width = mapWidth / zoom;
+  const height = mapHeight / zoom;
+  view.x = Math.max(0, Math.min(mapWidth - width, x));
+  view.y = Math.max(0, Math.min(mapHeight - height, y));
+  view.zoom = zoom;
+  mapView.setAttribute('viewBox', [view.x, view.y, width, height].join(' '));
+  mapView.style.setProperty('--map-inverse-zoom', 1 / zoom);
+  mapView.toggleAttribute('data-zoomed', zoom > 1);
+  zoomIn.disabled = zoom >= maxZoom;
+  zoomOut.disabled = zoom <= 1;
+  zoomReset.disabled = zoom <= 1;
+  for (const marker of markerNodes.values()) positionMarker(marker);
+  if (homeMarker) positionMarker(homeMarker);
+  drawCountryLabels();
+}
+
+function zoomMap(factor, x = view.x + mapWidth / view.zoom / 2, y = view.y + mapHeight / view.zoom / 2) {
+  const zoom = Math.min(maxZoom, Math.max(1, view.zoom * factor));
+  const ratio = view.zoom / zoom;
+  setMapView(zoom, x - (x - view.x) * ratio, y - (y - view.y) * ratio);
+}
+
+function mapPoint(event) {
+  return new DOMPoint(event.clientX, event.clientY).matrixTransform(mapView.getScreenCTM().inverse());
+}
+
+zoomIn.addEventListener('click', () => zoomMap(zoomStep));
+zoomOut.addEventListener('click', () => zoomMap(1 / zoomStep));
+zoomReset.addEventListener('click', () => setMapView(1, 0, 0));
+mapView.addEventListener('wheel', event => {
+  if ((!event.ctrlKey && !event.metaKey) || !event.deltaY) return;
+  event.preventDefault();
+  const {x, y} = mapPoint(event);
+  zoomMap(event.deltaY < 0 ? zoomStep : 1 / zoomStep, x, y);
+}, {passive:false});
+mapView.addEventListener('keydown', event => {
+  if (event.target !== mapView) return;
+  const pan = {ArrowLeft:[-1, 0], ArrowRight:[1, 0], ArrowUp:[0, -1], ArrowDown:[0, 1]}[event.key];
+  if (pan) {
+    setMapView(view.zoom, view.x + pan[0] * 60 / view.zoom, view.y + pan[1] * 60 / view.zoom);
+  } else if (event.key === '+' || event.key === '=') {
+    zoomMap(zoomStep);
+  } else if (event.key === '-') {
+    zoomMap(1 / zoomStep);
+  } else {
+    return;
+  }
+  event.preventDefault();
+});
+mapView.addEventListener('pointerdown', event => {
+  if (view.zoom <= 1 || drag || event.button !== 0 || event.target.closest('.map-marker')) return;
+  const scale = mapView.getScreenCTM().a;
+  drag = {id:event.pointerId, x:event.clientX, y:event.clientY, left:view.x, top:view.y, scale};
+  mapView.setPointerCapture(event.pointerId);
+  mapView.setAttribute('data-dragging', '');
+});
+mapView.addEventListener('pointermove', event => {
+  if (drag?.id !== event.pointerId) return;
+  setMapView(view.zoom, drag.left - (event.clientX - drag.x) / drag.scale,
+    drag.top - (event.clientY - drag.y) / drag.scale);
+});
+mapView.addEventListener('lostpointercapture', event => {
+  if (drag?.id !== event.pointerId) return;
+  drag = undefined;
+  mapView.removeAttribute('data-dragging');
+});
+new ResizeObserver(drawCountryLabels).observe(mapView);
+void loadCountryLabels().catch(error => console.warn('Kunde inte läsa kartans landsnamn', error));
+
 function pointColor(event) {
   if (event.kind === 'ips') return '#c7a6fd';
   if (event.action === 'allowed') return '#62dfaa';
@@ -89,22 +218,25 @@ function renderMap({home, points, geo, demo}) {
     routeNodes.delete(key);
   }
 
-  if (!markerLayer.querySelector('.home-marker')) {
-    markerLayer.append(svg('circle', {cx:hx, cy:hy, r:9, class:'home-marker'}));
-    markerLayer.append(svg('circle', {cx:hx, cy:hy, r:4.7, fill:'#78f2da'}));
+  if (!homeMarker) {
+    const node = svg('g', {'aria-hidden':true});
+    node.append(svg('circle', {r:9, class:'home-marker'}), svg('circle', {r:4.7, fill:'#78f2da'}));
+    homeMarker = {x:hx, y:hy, node};
+    positionMarker(homeMarker);
+    markerLayer.append(node);
   }
   for (const [key, old] of markerNodes) {
     if (clusters.has(key)) continue;
-    old.remove();
+    old.node.remove();
     markerNodes.delete(key);
     markerEvents.delete(key);
   }
   for (const [key, {x, y, peers}] of clusters) {
     const events = [...peers.values()];
     markerEvents.set(key, events);
-    let dot = markerNodes.get(key);
+    let dot = markerNodes.get(key)?.node;
     if (!dot) {
-      dot = svg('g', {class:'map-marker', transform:'translate(' + x + ' ' + y + ')', tabindex:0, role:'button'});
+      dot = svg('g', {class:'map-marker', role:'button'});
       dot.append(svg('circle', {r:11, class:'marker-target'}), svg('circle', {r:3.8, class:'marker-dot'}), svg('title', {}));
       dot.addEventListener('click', () => showMarker(markerEvents.get(key), demo));
       dot.addEventListener('keydown', event => {
@@ -113,7 +245,9 @@ function renderMap({home, points, geo, demo}) {
         showMarker(markerEvents.get(key), demo);
       });
       markerLayer.append(dot);
-      markerNodes.set(key, dot);
+      const marker = {x, y, node:dot};
+      markerNodes.set(key, marker);
+      positionMarker(marker);
     }
     const [first] = events;
     const description = events.length === 1 ? (first.network ?? first.remote) + ' · ' + place(first) :
