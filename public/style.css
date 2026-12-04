@@ -73,3 +73,17 @@ dialog dd{margin:0;overflow-wrap:anywhere}
 dialog a{margin:0 16px;font-size:13px}
 @media(max-width:850px){.content{grid-template-columns:1fr}.rankings{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:575px){.top-inner{height:62px}main{padding-top:18px}.heading{align-items:flex-start;flex-direction:column}.metrics{grid-template-columns:repeat(2,1fr)}.rankings{grid-template-columns:1fr}.map{aspect-ratio:1.7}.section-head{padding-inline:12px}th,td{padding-inline:12px}}
+
+.traffic-filters{width:max-content;max-width:100%;margin-bottom:13px}
+.traffic-filters button{padding-inline:10px}
+.route.allowed{stroke:#62dfaa}
+.route.unknown{stroke:#77b7f4}
+.legend span:nth-child(3) i{background:#62dfaa}
+.legend span:nth-child(4) i{background:#77b7f4}
+.legend span:nth-child(5) i{background:var(--cyan)}
+.legend a{margin-left:auto;color:var(--muted)}
+.kind.blocked{color:var(--orange)}
+.kind.allowed{color:#86e0b0}
+.kind.unknown{color:#a1c9f4}
+.kind.ips{color:var(--purple)}
+.flow-status{margin:8px 2px}

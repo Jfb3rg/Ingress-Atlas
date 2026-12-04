@@ -5,6 +5,7 @@ services:
     ports:
       - "${ATLAS_BIND_IP:-0.0.0.0}:${ATLAS_WEB_PORT:-8080}:8080/tcp"
       - "${ATLAS_BIND_IP:-0.0.0.0}:${ATLAS_SYSLOG_PORT:-5514}:5514/udp"
+      - "${ATLAS_BIND_IP:-0.0.0.0}:${ATLAS_IPFIX_PORT:-2055}:2055/udp"
     environment:
       GATEWAY_IP: "${GATEWAY_IP:-}"
       DEMO_MODE: "${DEMO_MODE:-0}"

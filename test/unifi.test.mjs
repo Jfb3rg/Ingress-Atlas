@@ -11,6 +11,7 @@ const cef = 'router CEF:0|Ubiquiti|UniFi Network|10.0|203|Blocked by Firewall|4|
 test('parses a CEF firewall message with the addresses in the prose', () => {
   assert.deepEqual(parseUniFi(cef + 'msg=8.8.8.8 was blocked from accessing 192.168.1.1 by Default Policy.', options), {
     source: '8.8.8.8', destination: '192.168.1.1', kind: 'firewall', port: null,
+    peer: '8.8.8.8', direction: 'inbound', action: 'blocked',
     protocol: null, label: 'Default Policy',
   });
 });
@@ -28,8 +29,12 @@ test('recognizes WAN rules and explicit incoming interfaces for netfilter', () =
   assert.equal(parseUniFi('router kernel: [WAN_LOCAL-D-50] IN=eth7' + packet, options).port, 53);
   assert.equal(parseUniFi('router kernel: [Internet_to_Router-50-D]IN=eth7' + packet, options).kind, 'firewall');
   assert.equal(parseUniFi('router kernel: [UNSPECIFIED-R-50] IN=eth8' + packet, options).kind, 'firewall');
-  assert.equal(parseUniFi('router kernel: [WAN_LOCAL-A-50] IN=eth8' + packet, options), null);
-  assert.equal(parseUniFi('router kernel: [LAN_WAN-D-50] IN=br0' + packet, options), null);
+  assert.equal(parseUniFi('router kernel: [WAN_LOCAL-A-50] IN=eth8' + packet, options).action, 'allowed');
+  assert.equal(parseUniFi('router kernel: [WAN_LOCAL] Block All Traffic IN=eth8' + packet, options).action, 'blocked');
+  const outbound = parseUniFi('router kernel: [LAN_WAN-A-50] IN=br0' +
+    ' OUT=eth8 SRC=192.168.1.3 DST=8.8.8.8 PROTO=TCP DPT=443', options);
+  assert.equal(outbound.direction, 'outbound');
+  assert.equal(outbound.peer, '8.8.8.8');
 });
 test('skips unrelated traffic, local or excluded sources, and unknown destinations', () => {
   assert.equal(parseUniFi(cef + 'src=8.8.4.4 dst=192.168.1.1', options), null);

@@ -4,9 +4,11 @@ COPY package.json ./
 RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund \
     && mkdir -p /data \
     && chown node:node /data
-COPY server.mjs unifi.mjs ./
+COPY geo-download.mjs ./
+RUN node geo-download.mjs
+COPY LICENSE GEO-DATA.md server.mjs unifi.mjs ipfix.mjs ./
 COPY public/ ./public/
 ENV NODE_ENV=production DATA_DIR=/data GEO_DIR=/geo
 USER node
-EXPOSE 8080/tcp 5514/udp
+EXPOSE 8080/tcp 5514/udp 2055/udp
 CMD ["node", "server.mjs"]

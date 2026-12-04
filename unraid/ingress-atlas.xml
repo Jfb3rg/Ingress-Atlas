@@ -7,16 +7,17 @@
   <Privileged>false</Privileged>
   <Project>https://github.com/Jfb3rg/Ingress-Atlas</Project>
   <Support>https://github.com/Jfb3rg/Ingress-Atlas/issues</Support>
-  <Overview>Svensk livekarta för blockerad trafik från UniFi Cloud Gateway Fiber. Ange routerns LAN-IP och skicka syslog till Unraids LAN-IP.</Overview>
+  <Overview>Svensk livekarta för UniFi Cloud Gateway Fiber, med inbyggd geodata och filter för blockerad, tillåten och oklassad trafik. Ange routerns LAN-IP och skicka syslog samt valfritt NetFlow (IPFIX) till Unraids LAN-IP.</Overview>
   <Category>Network:Other</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <Icon>https://raw.githubusercontent.com/Jfb3rg/Ingress-Atlas/main/unraid/icon.png</Icon>
   <ExtraParams>--restart=unless-stopped --cap-drop=ALL --security-opt=no-new-privileges:true --mount type=volume,source=ingress-atlas-data,target=/data</ExtraParams>
   <Config Name="Webbpanel" Target="8080" Default="8091" Mode="tcp" Description="Unraids port för webbpanelen." Type="Port" Display="always" Required="true" Mask="false">8091</Config>
   <Config Name="Syslog" Target="5514" Default="5514" Mode="udp" Description="Ange denna port i UniFi." Type="Port" Display="always" Required="true" Mask="false">5514</Config>
+  <Config Name="NetFlow (IPFIX)" Target="2055" Default="2055" Mode="udp" Description="Ange denna port för NetFlow (IPFIX) i UniFi." Type="Port" Display="always" Required="true" Mask="false">2055</Config>
   <Config Name="UCG Fibers LAN-IP" Target="GATEWAY_IP" Default="" Mode="" Description="Routerns IPv4-adress på ditt LAN. Krävs för riktiga loggar." Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="Demoläge" Target="DEMO_MODE" Default="0|1" Mode="" Description="0 för riktiga loggar, 1 för demo." Type="Variable" Display="always" Required="true" Mask="false">0</Config>
-  <Config Name="GeoLite2" Target="/geo" Default="/mnt/user/appdata/ingress-atlas/geo" Mode="ro" Description="Mapp för GeoLite2-City.mmdb och valfritt GeoLite2-ASN.mmdb." Type="Path" Display="advanced" Required="false" Mask="false">/mnt/user/appdata/ingress-atlas/geo</Config>
+  <Config Name="GeoLite2" Target="/geo" Default="/mnt/user/appdata/ingress-atlas/geo" Mode="ro" Description="Valfri ersättningsdatabas GeoLite2-City.mmdb och valfritt GeoLite2-ASN.mmdb. City-data ingår redan." Type="Path" Display="advanced" Required="false" Mask="false">/mnt/user/appdata/ingress-atlas/geo</Config>
   <Config Name="Lagringstid i dagar" Target="RETENTION_DAYS" Default="7" Mode="" Description="Antal dagar som logghistoriken sparas." Type="Variable" Display="advanced" Required="false" Mask="false">7</Config>
   <Config Name="Egna IP-adresser" Target="EXCLUDED_IPS" Default="" Mode="" Description="Kommaseparerade externa IP-adresser eller CIDR som ska döljas." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="WAN-destinationer" Target="WAN_DESTINATIONS" Default="" Mode="" Description="Publika WAN-adresser eller routade nät, separerade med kommatecken." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>

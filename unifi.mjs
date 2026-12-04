@@ -46,13 +46,14 @@ function readCef(line) {
   if (!header) return null;
   const [, name, extension] = header;
   const ips = /^Threat Detected and Blocked$/i.test(name);
-  if (!ips && !/^Blocked by Firewall$/i.test(name)) return null;
+  const allow = /^Allowed by Firewall$/i.test(name);
+  if (!ips && !allow && !/^Blocked by Firewall$/i.test(name)) return null;
 
   const pairs = [...extension.matchAll(/(?:^| )([A-Za-z][A-Za-z0-9_.]*)=/g)];
   const fields = Object.fromEntries(pairs.map((pair, i) => [
     pair[1], extension.slice(pair.index + pair[0].length, pairs[i + 1]?.index).trim(),
   ]));
-  const sentence = fields.msg?.match(/^([\da-f:.]+) was blocked from accessing ([\da-f:.]+)\s+by\s+(.+?)\.?$/i);
+  const sentence = fields.msg?.match(/^([\da-f:.]+) was (?:blocked from accessing|allowed to access) ([\da-f:.]+)\s+by\s+(.+?)\.?$/i);
   const intrusion = fields.msg?.match(/attempt from ([\da-f:.]+) to ([\da-f:.]+) has been detected and blocked/i);
   return {
     source: fields.src ?? sentence?.[1] ?? intrusion?.[1],
@@ -60,43 +61,71 @@ function readCef(line) {
     protocol: fields.proto,
     port: port(fields.dpt),
     kind: ips ? 'ips' : 'firewall',
+    action: allow ? 'allowed' : 'blocked',
     label: ips ? fields.UNIFIipsSignature : sentence?.[3],
+    directionHint: null,
     interface: fields.deviceInboundInterface,
     cef: true,
   };
 }
 
 function readPacket(line) {
-  const rule = line.match(/(?:^|[\s[\]\\])((?:WAN_(?:IN|LOCAL|LAN|DMZ|VPN|HOTSPOT|GUEST|INTERNAL|EXTERNAL|GATEWAY)|Internet_to_[\w-]+|[A-Za-z][\w-]*)-[DR]-\d+|Internet_to_[\w-]+-\d+-[DR])(?=[\s[\]\\]|$)/i);
-  if (!rule) return null;
-  const fields = Object.fromEntries([...line.matchAll(/\b(IN|SRC|DST|PROTO|DPT)=([^\s]*)/g)].map(([, key, value]) => [key, value]));
+  const rule = line.match(/(?:^|[\s[\]\\])([A-Za-z][\w-]*?)(?:-([ADR])-\d+|-\d+-([ADR]))(?=[\s[\]\\]|$)/i);
+  const packet = line.match(/(?:^|[\s\\])\[([A-Za-z][\w-]*)\\?\]\s+(Block|Drop|Deny|Reject|Allow|Accept)\b([^\r\n]*?)\s+IN=/i);
+  if (!rule && !packet) return null;
+  const fields = Object.fromEntries([...line.matchAll(/\b(IN|SRC|DST|PROTO|DPT)=([^\s]*)/gi)].map(([, key, value]) => [key.toUpperCase(), value]));
+  const zone = rule?.[1] ?? packet[1];
+  const allow = rule ? (rule[2] ?? rule[3]).toUpperCase() === 'A' : /^(allow|accept)$/i.test(packet[2]);
+  const directionHint = /^(WAN_(?:IN|LOCAL|LAN|DMZ|VPN|HOTSPOT|GUEST|INTERNAL|GATEWAY)|Internet_to_|EXTERNAL_)/i.test(zone) ? 'inbound' :
+    /^(WAN_OUT\b|\w+_WAN\b|\w+_to_Internet\b|\w+_EXTERNAL\b)/i.test(zone) ? 'outbound' : null;
   return {
     source: fields.SRC,
     destination: fields.DST,
     protocol: fields.PROTO,
     port: port(fields.DPT),
     kind: 'firewall',
-    label: line.match(/\bDESCR="([^"]*)"/)?.[1] ?? rule[1],
+    action: allow ? 'allowed' : 'blocked',
+    label: line.match(/\bDESCR="([^"]*)"/)?.[1] ?? (rule ? rule[0].trim().replace(/^\[/, '') : packet[2] + packet[3]),
     interface: fields.IN,
-    wanRule: /^(WAN_(?!OUT)|Internet_to_)/i.test(rule[1]),
+    directionHint,
   };
 }
 
-export function parseUniFi(line, { excluded, destinations, wanInterfaces }) {
-  const event = readCef(line) ?? readPacket(line);
-  if (!event || !publicIP(event.source) || excluded(event.source) || !isIP(event.destination ?? '')) {
-    return null;
-  }
+const localAddress = ipList('10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16,fc00::/7,fe80::/10');
 
-  const inbound = event.wanRule || wanInterfaces.has(event.interface) ||
-    destinations(event.destination) || (event.cef && !publicIP(event.destination));
-  if (!inbound) return null;
+export function classifyFlow(event, { excluded, destinations, wanInterfaces }) {
+  if (!isIP(event.source ?? '') || !isIP(event.destination ?? '')) return null;
+  const sourcePublic = publicIP(event.source);
+  const destinationPublic = publicIP(event.destination);
+  if (!sourcePublic && !destinationPublic) return null;
+  const incoming = wanInterfaces.has(event.interface) || event.directionHint === 'inbound';
+  const outgoing = event.directionHint === 'outbound';
+  const sourceLocal = localAddress(event.source) || destinations(event.source);
+  const destinationLocal = localAddress(event.destination) || destinations(event.destination);
+  const hasFlowContext = event.cef || event.kind === 'flow' || incoming || outgoing ||
+    destinations(event.source) || destinations(event.destination);
+  if (!hasFlowContext) return null;
+
+  // Known WAN prefixes and NAT context help when an exported flow has two public addresses.
+  const inbound = sourcePublic && (incoming || destinationLocal || localAddress(event.natDestination));
+  const outbound = destinationPublic && (outgoing || sourceLocal || localAddress(event.natSource));
+  if (inbound === outbound) return null;
+  const peer = inbound ? event.source : event.destination;
+  if (excluded(peer) || destinations(peer)) return null;
   return {
     source: event.source,
     destination: event.destination,
+    peer,
+    direction: inbound ? 'inbound' : 'outbound',
+    action: event.action,
     protocol: event.protocol?.slice(0, 12).toUpperCase() ?? null,
     port: event.port,
     kind: event.kind,
     label: event.label?.slice(0, 180) ?? null,
   };
+}
+
+export function parseUniFi(line, options) {
+  const event = readCef(line) ?? readPacket(line);
+  return event ? classifyFlow(event, options) : null;
 }

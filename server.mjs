@@ -4,13 +4,15 @@ import { createServer } from 'node:http';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { ipList, parseUniFi } from './unifi.mjs';
+import { classifyFlow, ipList, parseUniFi } from './unifi.mjs';
+import { ipfixDecoder } from './ipfix.mjs';
 
 const env = process.env;
 const demo = env.DEMO_MODE === '1';
 const data = env.DATA_DIR ?? './data';
 const gateway = env.GATEWAY_IP ?? '';
 const udpPort = Number(env.SYSLOG_PORT ?? 5514);
+const ipfixPort = Number(env.IPFIX_PORT ?? 2055);
 const webPort = Number(env.WEB_PORT ?? 8080);
 const days = Number(env.RETENTION_DAYS ?? 7);
 const home = [Number(env.HOME_LON ?? 15), Number(env.HOME_LAT ?? 62)];
@@ -42,19 +44,35 @@ database.exec([
   'country TEXT, city TEXT, network TEXT, lon REAL, lat REAL);',
   'CREATE INDEX IF NOT EXISTS events_ts ON events(ts);',
 ].join(' '));
+const columns = new Set(database.prepare('PRAGMA table_info(events)').all().map(row => row.name));
+const migrations = [
+  ['action', "TEXT NOT NULL DEFAULT 'blocked'"],
+  ['direction', "TEXT NOT NULL DEFAULT 'inbound'"],
+  ['peer', 'TEXT'],
+];
+const pending = migrations.filter(([column]) => !columns.has(column));
+if (pending.length) {
+  database.exec('BEGIN IMMEDIATE; ' + pending.map(([column, definition]) =>
+    'ALTER TABLE events ADD COLUMN ' + column + ' ' + definition + ';').join(' ') + ' COMMIT;');
+}
 const insert = database.prepare([
-  'INSERT INTO events (ts, source, destination, protocol, port, kind, label, country, city, network, lon, lat)',
-  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  'INSERT INTO events (ts, source, destination, protocol, port, kind, label, country, city, network, lon, lat, action, direction, peer)',
+  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
 ].join(' '));
+const scope = "ts >= ? AND (? = 'all' OR action = ?)";
+const remote = 'COALESCE(peer, source)';
 const stats = database.prepare([
-  'SELECT COUNT(*) AS count, COUNT(DISTINCT source) AS sources, COUNT(DISTINCT country) AS countries,',
-  "COALESCE(SUM(kind = 'ips'), 0) AS ips FROM events WHERE ts >= ?",
+  'SELECT COUNT(*) AS count, COUNT(DISTINCT ' + remote + ') AS sources, COUNT(DISTINCT country) AS countries,',
+  "COALESCE(SUM(action = 'blocked'), 0) AS blocked, COALESCE(SUM(action = 'allowed'), 0) AS allowed,",
+  "COALESCE(SUM(action = 'unknown'), 0) AS unknown, COALESCE(SUM(kind = 'ips'), 0) AS ips",
+  'FROM events WHERE ' + scope,
 ].join(' '));
-const latest = database.prepare('SELECT * FROM events WHERE ts >= ? ORDER BY ts DESC, id DESC LIMIT 50');
-const mapped = database.prepare('SELECT id, source, lon, lat, kind FROM events WHERE ts >= ? AND lon IS NOT NULL AND lat IS NOT NULL ORDER BY ts DESC, id DESC LIMIT 70');
-const ranking = Object.fromEntries(['country', 'port', 'source'].map(field => [
-  field,
-  database.prepare('SELECT ' + field + ' AS label, count(*) AS count FROM events WHERE ts >= ? AND ' +
+const latest = database.prepare('SELECT *, ' + remote + ' AS remote FROM events WHERE ' + scope + ' ORDER BY ts DESC, id DESC LIMIT 50');
+const mapped = database.prepare('SELECT id, ' + remote + ' AS peer, lon, lat, kind, action, direction FROM events WHERE ' +
+  scope + ' AND lon IS NOT NULL AND lat IS NOT NULL ORDER BY ts DESC, id DESC LIMIT 70');
+const ranking = Object.fromEntries(Object.entries({country: 'country', port: 'port', source: remote}).map(([id, field]) => [
+  id,
+  database.prepare('SELECT ' + field + ' AS label, count(*) AS count FROM events WHERE ' + scope + ' AND ' +
     field + ' IS NOT NULL GROUP BY ' + field + ' ORDER BY count DESC, label LIMIT 6'),
 ]));
 const removeOld = database.prepare('DELETE FROM events WHERE ts < ?');
@@ -67,19 +85,26 @@ setInterval(retain, 3_600_000).unref();
 const geoDir = env.GEO_DIR ?? data;
 let cityDb;
 let asnDb;
+let geoSource = null;
 async function loadGeo() {
-  const city = join(geoDir, 'GeoLite2-City.mmdb');
+  const maxmindCity = join(geoDir, 'GeoLite2-City.mmdb');
+  const builtinCity = env.BUILTIN_GEO_DB ?? '/app/geo/dbip-city.mmdb';
   const asn = join(geoDir, 'GeoLite2-ASN.mmdb');
-  if (!existsSync(city) && !existsSync(asn)) return;
+  const city = [maxmindCity, builtinCity].find(existsSync);
+  if (!city && !existsSync(asn)) return;
   const { open } = await import('maxmind');
-  if (existsSync(city)) cityDb = await open(city);
+  if (city) {
+    cityDb = await open(city);
+    geoSource = city === maxmindCity ? 'maxmind' : 'db-ip';
+  }
   if (existsSync(asn)) asnDb = await open(asn);
 }
 if (!demo) await loadGeo();
 
 function save(event, ts, geo = {}) {
   insert.run(ts, event.source, event.destination, event.protocol, event.port, event.kind, event.label,
-    geo.country ?? null, geo.city ?? null, geo.network ?? null, geo.lon ?? null, geo.lat ?? null);
+    geo.country ?? null, geo.city ?? null, geo.network ?? null, geo.lon ?? null, geo.lat ?? null,
+    event.action, event.direction, event.peer);
 }
 function geolocate(source) {
   const city = cityDb?.get(source);
@@ -103,14 +128,21 @@ const demoPlaces = [
 ];
 function example(i, ts) {
   const [source, country, city, lon, lat, port] = demoPlaces[(i * 3 + Math.floor(i / 11)) % demoPlaces.length];
-  const kind = i % 9 === 0 ? 'ips' : 'firewall';
-  save({ source, destination: '192.0.2.1', protocol: 'TCP', port, kind,
-    label: kind === 'ips' ? 'Exempel på IPS-signatur' : 'Extern trafik blockerad' },
+  const action = i % 9 === 0 || i % 4 === 1 ? 'blocked' : i % 4 === 2 ? 'unknown' : 'allowed';
+  const kind = i % 9 === 0 ? 'ips' : action === 'unknown' ? 'flow' : 'firewall';
+  const direction = action === 'blocked' ? 'inbound' : 'outbound';
+  const client = '192.0.2.1';
+  save({ source: direction === 'inbound' ? source : client, destination: direction === 'inbound' ? client : source,
+    peer: source, action, direction, protocol: 'TCP', port, kind,
+    label: kind === 'ips' ? 'Exempel på IPS-signatur' : null },
   ts, { country, city, lon, lat, network: 'Exempelnät' });
 }
 let received = 0;
 let stored = 0;
 let lastSeen = null;
+let flowPackets = 0;
+let flowEvents = 0;
+let lastFlow = null;
 if (demo) {
   const now = Date.now();
   for (let i = 0; i < 245; i++) example(i, now - (i < 45 ? i * 18_000 : 810_000 + (i - 45) * 405_000));
@@ -126,7 +158,7 @@ if (demo) {
     for (const line of message.toString('utf8', 0, 16384).split(/\r?\n/).slice(0, 16)) {
       const event = parseUniFi(line, options);
       if (!event) continue;
-      save(event, lastSeen, geolocate(event.source));
+      save(event, lastSeen, geolocate(event.peer));
       stored++;
     }
   });
@@ -136,8 +168,30 @@ if (demo) {
   });
   await new Promise(resolve => udp.bind(udpPort, '0.0.0.0', resolve));
   console.log('Syslog UDP ' + udpPort + ' från ' + gateway);
+
+  const decode = ipfixDecoder();
+  const flow = createSocket('udp4');
+  flow.on('message', (message, sender) => {
+    if (sender.address !== gateway) return;
+    flowPackets++;
+    lastFlow = Date.now();
+    const events = decode(message, sender.port);
+    for (const raw of events) {
+      const event = classifyFlow(raw, options);
+      if (!event) continue;
+      save(event, lastFlow, geolocate(event.peer));
+      flowEvents++;
+    }
+  });
+  flow.on('error', error => {
+    console.error('IPFIX:', error.message);
+    process.exit(1);
+  });
+  await new Promise(resolve => flow.bind(ipfixPort, '0.0.0.0', resolve));
+  console.log('IPFIX UDP ' + ipfixPort + ' från ' + gateway);
 }
 const windows = { '15m': 900_000, '1h': 3_600_000, '24h': 86_400_000 };
+const actions = new Set(['all', 'allowed', 'blocked', 'unknown']);
 
 function json(response, value, status = 200) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -149,15 +203,19 @@ createServer((request, response) => {
   response.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
   if (request.method !== 'GET' || !request.url?.startsWith('/')) return json(response, { error: 'Ej tillåtet' }, 405);
   const url = new URL('http://localhost' + request.url);
-  if (url.pathname === '/health') return json(response, { ok: true, demo, received, stored, lastSeen });
+  const intake = { received, stored, lastSeen, flowPackets, flowEvents, lastFlow };
+  if (url.pathname === '/health') return json(response, { ok: true, demo, geoSource, ...intake });
   if (url.pathname === '/api/overview') {
     const period = url.searchParams.get('period') ?? '15m';
+    const action = url.searchParams.get('action') ?? 'all';
     if (!Object.hasOwn(windows, period)) return json(response, { error: 'Okänd period' }, 400);
+    if (!actions.has(action)) return json(response, { error: 'Okänt trafikfilter' }, 400);
     const since = Date.now() - windows[period];
+    const query = [since, action, action];
     return json(response, {
-      demo, geo: demo || Boolean(cityDb), home, received, stored, lastSeen,
-      totals: stats.get(since), events: latest.all(since), points: mapped.all(since),
-      rankings: Object.fromEntries(Object.entries(ranking).map(([field, query]) => [field, query.all(since)])),
+      demo, geo: demo || Boolean(cityDb), geoSource, home, ...intake,
+      totals: stats.get(since, 'all', 'all'), events: latest.all(...query), points: mapped.all(...query),
+      rankings: Object.fromEntries(Object.entries(ranking).map(([field, dbQuery]) => [field, dbQuery.all(...query)])),
     });
   }
   const asset = assets.get(url.pathname);

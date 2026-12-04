@@ -18,18 +18,24 @@
   </header>
   <main>
     <div class="heading">
-      <div><h1>Trafiköversikt</h1><p>Blockerad inkommande trafik</p></div>
+      <div><h1>Trafiköversikt</h1><p>Internettrafik som rapporterats av din gateway</p></div>
       <nav aria-label="Tidsintervall">
         <button data-period="15m" aria-pressed="true">15 min</button>
         <button data-period="1h" aria-pressed="false">1 timme</button>
         <button data-period="24h" aria-pressed="false">24 timmar</button>
       </nav>
     </div>
+    <nav class="traffic-filters" aria-label="Trafikfilter">
+      <button data-action="all" aria-pressed="true">All trafik</button>
+      <button data-action="blocked" aria-pressed="false">Blockerat</button>
+      <button data-action="allowed" aria-pressed="false">Tillåtet</button>
+      <button data-action="unknown" aria-pressed="false">Ej klassat</button>
+    </nav>
     <section class="metrics" aria-label="Sammanfattning">
-      <div class="card"><span>Blockeringar</span><strong id="count">—</strong></div>
-      <div class="card"><span>Unika källor</span><strong id="sources">—</strong></div>
-      <div class="card"><span>Länder</span><strong id="countries">—</strong></div>
-      <div class="card"><span>IPS-blockeringar</span><strong id="ips">—</strong></div>
+      <div class="card"><span>Händelser</span><strong id="count">—</strong></div>
+      <div class="card"><span>Blockerat</span><strong id="blocked">—</strong></div>
+      <div class="card"><span>Tillåtet</span><strong id="allowed">—</strong></div>
+      <div class="card"><span>Ej klassat</span><strong id="unknown">—</strong></div>
     </section>
     <div class="content">
       <section class="panel map-panel">
@@ -39,24 +45,25 @@
           <svg id="arcs" viewBox="0 0 1000 500" aria-hidden="true"></svg>
           <div id="map-note" class="map-note" hidden></div>
         </div>
-        <div class="legend"><span><i></i>Brandvägg</span><span><i></i>IPS</span><span><i></i>Din region</span></div>
+        <div class="legend"><span><i></i>Blockerat</span><span><i></i>IPS-blockerat</span><span><i></i>Tillåtet</span><span><i></i>Ej klassat</span><span><i></i>Din region</span><a id="geo-credit" hidden href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">Geodata från DB-IP</a></div>
       </section>
       <aside class="rankings" aria-label="Topplistor">
         <section class="panel ranking"><h2>Länder</h2><ol id="country"></ol></section>
         <section class="panel ranking"><h2>Destinationsportar</h2><ol id="port"></ol></section>
-        <section class="panel ranking"><h2>Käll-IP</h2><ol id="source"></ol></section>
+        <section class="panel ranking"><h2>Externa IP-adresser</h2><ol id="source"></ol></section>
       </aside>
     </div>
     <section class="panel history">
       <header class="section-head"><h2>Senaste händelser</h2><span id="last-seen" class="muted"></span></header>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Tid</th><th>Käll-IP</th><th>Plats</th><th>Port</th><th>Typ</th></tr></thead>
+          <thead><tr><th>Tid</th><th>Extern IP</th><th>Plats</th><th>Port</th><th>Riktning</th><th>Status</th></tr></thead>
           <tbody id="events"></tbody>
         </table>
       </div>
       <p class="empty" id="no-events" hidden>Inga händelser under den valda perioden.</p>
     </section>
+    <p id="flow-status" class="flow-status muted" hidden></p>
   </main>
   <dialog id="details">
     <div class="section-head"><h2>Händelse</h2><form method="dialog"><button aria-label="Stäng">Stäng</button></form></div>

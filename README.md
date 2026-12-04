@@ -1,6 +1,6 @@
 # Ingress Atlas
 
-Ingress Atlas visar blockerad inkommande trafik från en UniFi Cloud Gateway Fiber på en lokal karta. Webbpanelen visar de senaste 15 minuterna, 1 timme eller 24 timmar, med topplistor och detaljer per händelse. Brandväggs- och IPS-blockeringar har egna markeringar.
+Ingress Atlas visar rapporterad internettrafik från en UniFi Cloud Gateway Fiber på en lokal karta. Webbpanelen visar de senaste 15 minuterna, 1 timme eller 24 timmar, med topplistor och filter för blockerad, tillåten och oklassad trafik. Brandväggs- och IPS-blockeringar har egna markeringar.
 
 ## Starta på Unraid
 
@@ -13,10 +13,12 @@ curl -fL https://raw.githubusercontent.com/Jfb3rg/Ingress-Atlas/main/unraid/ingr
 
 1. Öppna **Docker → Add Container** och välj **Ingress-Atlas** under **User Templates**. Ladda om Docker-fliken om mallen inte visas direkt.
 2. Ange **UCG Fibers LAN-IP** i fältet **UCG Fibers LAN-IP**. Klicka på **Apply**. Unraid hämtar den färdiga imagen från GitHub Container Registry.
-3. Öppna webbpanelen via **WebUI** i containerns meny. Standardporten är **8091/TCP**. Standardporten för syslog är **5514/UDP**. Välj andra portnummer om de redan används.
+3. Öppna webbpanelen via **WebUI** i containerns meny. Standardportarna är **8091/TCP** för webbpanelen, **5514/UDP** för syslog och **2055/UDP** för NetFlow (IPFIX).
 4. Använd **Check for Updates** på Docker-fliken för att hämta nya versioner.
 
-Containern sparar SQLite i Docker-volymen `ingress-atlas-data`. Standardlagringen är sju dagar. Webbpanelen innehåller IP-adresser och är avsedd för ditt betrodda LAN. Behåll webb- och syslogportarna på LAN-sidan.
+Containern sparar SQLite i Docker-volymen `ingress-atlas-data`. Standardlagringen är sju dagar. Webbpanelen innehåller IP-adresser och är avsedd för ditt betrodda LAN. Behåll alla tre portarna på LAN-sidan.
+
+Om du uppdaterar en redan installerad container, välj **Docker → Ingress-Atlas → Edit → Add another Path, Port, Variable, Label or Device** och lägg till **Port**. Sätt **Container Port** och **Host Port** till **2055** och välj **UDP**. Klicka på **Save** och sedan **Apply**.
 
 ## Ställ in loggar från UCG Fiber
 
@@ -26,7 +28,8 @@ Containern sparar SQLite i Docker-volymen `ingress-atlas-data`. Standardlagringe
    - **Säkerhetshändelser i CEF** kan även skickas från **Control Plane → Integrations → Activity Logging (Syslog) → SIEM Server**. På vissa versioner heter avsnittet **System Logging / SIEM**. [Menyvägar på UCG Fiber](https://docs.securityonion.net/en/3/dev/unifi/#configure-unifi) · [Ubiquitis SIEM-dokumentation](https://help.ui.com/hc/en-us/articles/33349041044119-UniFi-System-Logs-SIEM-Integration)
 2. Ange **Unraids LAN-IP** och syslogporten som UDP. Tryck **Apply Changes**.
 3. För enskilda befintliga blockregler mellan **External** och **Gateway** eller **Internal**, kontrollera att loggning är aktiv där du vill se händelser. Appen visar händelser som UCG exporterar. [Ubiquitis dokumentation om zonbaserad brandvägg](https://help.ui.com/hc/en-us/articles/115003173168-Zone-Based-Firewalls-in-UniFi)
-4. Öppna `/health` på webbpanelen. `received` räknar UDP-paket från gatewayen och `stored` räknar sparade händelser sedan senaste appstart. Om `received` ökar men `stored` är noll kan det bero på loggtyp, saknade käll-/destinationsuppgifter eller inkommande trafikfilter. En avidentifierad loggrad räcker för att undersöka formatet.
+4. För bredare trafikvisning, aktivera **NetFlow (IPFIX)** på samma **CyberSecure → Traffic Logging**-sida. Ange Unraids LAN-IP och port **2055** som standard. UCG Fiber skickar ett urval av flöden. Syslog används fortsatt för brandväggs- och IPS-händelser. [Ubiquitis dokumentation om trafikloggning](https://help.ui.com/hc/en-us/articles/32201256219799-Traffic-Flows-and-Traffic-Logging-in-UniFi-Network)
+5. Öppna `/health` på webbpanelen. `received` och `stored` gäller syslog. `flowPackets` och `flowEvents` visar mottagna IPFIX-paket respektive sparade flöden sedan appstart.
 
 ## Docker Compose
 
@@ -41,13 +44,15 @@ Sätt `GATEWAY_IP` till UCG Fibers LAN-IP och `ATLAS_BIND_IP` till Docker-värde
 
 ## Geodata
 
-Hämta **GeoLite2 City** och gärna **GeoLite2 ASN** från MaxMind. Packa upp `GeoLite2-City.mmdb` och `GeoLite2-ASN.mmdb` i den katalog som mappas till `/geo` och ge containern läsrättighet. Standard i Unraid-mallen är `/mnt/user/appdata/ingress-atlas/geo` och i Compose är den `geo/` bredvid `compose.yaml`. Starta om containern. GeoLite City krävs för kartpunkter. Appen sparar även loggar utan GeoLite, och nya händelser får platsdata när databaserna är på plats. Klassificeringen och IP-uppslagen körs lokalt. En ungefärlig plats representerar källans nätadress. [MaxMind GeoLite](https://dev.maxmind.com/geoip/geolite2-free-geolocation-data/)
+Docker-imagen innehåller **DB-IP City Lite** och gör IP-uppslagen lokalt. Kartpunkter visas när appen har fått en händelse med en plats som går att slå upp. [Geodata och licens](GEO-DATA.md)
+
+Om du vill använda **GeoLite2 City** i stället, lägg `GeoLite2-City.mmdb` i mappen som mappas till `/geo`. Du kan också lägga till `GeoLite2-ASN.mmdb` för nätägare. I Unraid-mallen är standardmappen `/mnt/user/appdata/ingress-atlas/geo`. Starta om containern efter ändringen.
 
 `HOME_LAT` och `HOME_LON` styr kartans målpunkt. Default är en ungefärlig markör i Sverige. `EXCLUDED_IPS` kan innehålla egna publika IP-adresser eller CIDR, till exempel en VPN-utgång.
 
 ## Vilka loggar som visas
 
-Mottagaren läser UniFi CEF för **Blocked by Firewall** och **Threat Detected and Blocked**, samt textloggar för nätverksfilter med en explicit deny- eller reject-regel. Källan måste vara publik. Riktningen härleds från WAN-regeln, matchande `WAN_INTERFACES` eller `WAN_DESTINATIONS`, eller från en CEF-händelse med publik källa och icke-publik destination. För allmänt routade publika mål kan `WAN_DESTINATIONS` behöva innehålla din WAN-adress eller ditt IPv6-prefix. Loggar med otillräckliga uppgifter hoppas över.
+**All trafik** visar de inkommande och utgående internetflöden och brandväggshändelser som UCG exporterar och appen kan tolka. **Blockerat** och **Tillåtet** kräver ett beslut i exporten. IPFIX-flöden utan beslut visas under **Ej klassat**. Flöden enbart mellan interna adresser hoppas över. Riktningen härleds från adresserna, WAN-regeln och vid behov `WAN_INTERFACES` eller `WAN_DESTINATIONS`. För routade publika nät kan du lägga in din WAN-adress eller ditt IPv6-prefix i `WAN_DESTINATIONS`.
 
 Blockeringarna omfattar händelser som gatewayen skickar med loggningen aktiverad. Detaljer som destinationsport och IPS-signatur visas när loggen innehåller dem. Tabellen använder appens mottagningstid.
 

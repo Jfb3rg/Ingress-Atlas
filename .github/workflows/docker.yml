@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/docker.yml
       - Dockerfile
+      - GEO-DATA.md
       - .dockerignore
       - package.json
       - '*.mjs'
@@ -55,10 +56,12 @@ jobs:
             --mount type=volume,source=atlas-smoke-data,target=/data \
             -e GATEWAY_IP=127.0.0.1 \
             -p 127.0.0.1:18091:8080 "$IMAGE:$GITHUB_SHA"
-          if ! curl --retry 8 --retry-all-errors --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:18091/health; then
+          if ! curl --retry 10 --retry-all-errors --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:18091/health; then
             docker logs ingress-atlas-smoke
             exit 1
           fi
+          docker exec ingress-atlas-smoke node -e "const socket = require('node:dgram').createSocket('udp4'); socket.send('CEF:0|Ubiquiti|UniFi Network|11|203|Blocked by Firewall|4|src=8.8.8.8 dst=192.168.1.1', 5514, '127.0.0.1', () => socket.close());"
+          docker exec ingress-atlas-smoke node -e "const assert = require('node:assert/strict'); fetch('http://127.0.0.1:8080/api/overview?action=blocked').then(r => r.json()).then(data => { assert.equal(data.geoSource, 'db-ip'); assert.equal(data.events[0].action, 'blocked'); assert.equal(typeof data.points[0].lat, 'number'); });"
 
       - name: Publish image to GHCR
         env:

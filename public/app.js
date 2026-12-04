@@ -1,11 +1,15 @@
 const get = id => document.getElementById(id);
 const buttons = [...document.querySelectorAll('[data-period]')];
+const actionButtons = [...document.querySelectorAll('[data-action]')];
 const format = new Intl.NumberFormat('sv-SE');
 const countries = new Intl.DisplayNames(['sv'], {type: 'region'});
 const clock = new Intl.DateTimeFormat('sv-SE', {timeStyle: 'medium'});
 const arcLayer = get('arcs');
 const seen = new Set();
 let period = '15m';
+let action = 'all';
+const actions = { blocked: 'Blockerat', allowed: 'Tillåtet', unknown: 'Ej klassat' };
+const directions = { inbound: 'Inkommande', outbound: 'Utgående' };
 let revision = 0;
 let active = false;
 
@@ -32,16 +36,17 @@ function renderMap({home, points, geo, demo}) {
   const used = new Set();
   const next = new Set();
   const routes = [];
-  for (const {id, source, lon, lat, kind} of points) {
-    const key = source + ':' + kind;
+  for (const {id, peer, lon, lat, kind, action, direction} of points) {
+    const key = peer + ':' + kind + ':' + action + ':' + direction;
     if (used.has(key)) continue;
     used.add(key);
     const [x, y] = project(lon, lat);
     const lift = Math.min(115, Math.hypot(x - hx, y - hy) * .32);
-    const color = kind === 'ips' ? '#c7a6fd' : '#ffa27e';
+    const color = kind === 'ips' ? '#c7a6fd' : action === 'allowed' ? '#62dfaa' : action === 'unknown' ? '#77b7f4' : '#ffa27e';
+    const [startX, startY, endX, endY] = direction === 'outbound' ? [hx, hy, x, y] : [x, y, hx, hy];
     const attributes = {
-      d: 'M ' + x + ' ' + y + ' Q ' + ((x + hx) / 2) + ' ' + ((y + hy) / 2 - lift) + ' ' + hx + ' ' + hy,
-      class: 'route ' + kind + (period === '15m' && !seen.has(id) ? ' fresh' : ''),
+      d: 'M ' + startX + ' ' + startY + ' Q ' + ((x + hx) / 2) + ' ' + ((y + hy) / 2 - lift) + ' ' + endX + ' ' + endY,
+      class: 'route ' + kind + ' ' + action + (period === '15m' && !seen.has(id) ? ' fresh' : ''),
       pathLength: 1, 'data-id': id,
     };
     next.add(id);
@@ -64,7 +69,7 @@ function renderMap({home, points, geo, demo}) {
   get('map-count').textContent = used.size ? format.format(used.size) + ' rutter' : '';
   const note = get('map-note');
   note.hidden = Boolean(used.size);
-  note.textContent = !geo && !demo ? 'Lägg till GeoLite2 City för kartpunkter' : 'Inga geografiska träffar i perioden';
+  note.textContent = !geo && !demo ? 'Geodatabasen kunde inte läsas in' : 'Inga kartpunkter för det valda filtret';
 }
 
 function renderRanking(id, records) {
@@ -99,7 +104,10 @@ function showEvent(event, demo) {
     'Nätägare': event.network,
     'Protokoll': event.protocol,
     'Destinationsport': event.port,
-    'Typ': event.kind === 'ips' ? 'IPS-blockering' : 'Brandvägg',
+    'Extern IP': event.remote,
+    'Riktning': directions[event.direction],
+    'Status': actions[event.action],
+    'Källa för händelsen': event.kind === 'flow' ? 'IPFIX (urval)' : event.kind === 'ips' ? 'IPS' : 'Brandvägg',
     'Regel/signatur': event.label,
   });
   get('detail-items').replaceChildren(...items.flatMap(([label, value]) => [
@@ -107,21 +115,29 @@ function showEvent(event, demo) {
   ]));
   const link = get('abuse-link');
   link.hidden = demo;
-  if (!demo) link.href = 'https://www.abuseipdb.com/check/' + encodeURIComponent(event.source);
+  if (!demo) link.href = 'https://www.abuseipdb.com/check/' + encodeURIComponent(event.remote);
   get('details').showModal();
 }
 
 function render(data) {
   const status = get('status');
-  status.textContent = data.demo ? 'Demoläge' : data.received ? 'Syslog mottagen' : 'Väntar på syslog';
-  status.dataset.state = data.demo || data.received ? 'ok' : 'warning';
-  for (const [key, value] of Object.entries(data.totals)) get(key).textContent = format.format(value);
+  status.textContent = data.demo ? 'Demoläge' : data.flowPackets ? 'IPFIX mottagen' : data.received ? 'Syslog mottagen' : 'Väntar på trafikdata';
+  status.dataset.state = data.demo || data.received || data.flowPackets ? 'ok' : 'warning';
+  for (const key of ['count', 'blocked', 'allowed', 'unknown']) get(key).textContent = format.format(data.totals[key]);
+  get('geo-credit').hidden = data.geoSource !== 'db-ip';
+  const flow = get('flow-status');
+  flow.hidden = data.demo;
+  flow.textContent = data.flowPackets
+    ? format.format(data.flowEvents) + ' sparade IPFIX-flöden sedan start (exporterat urval)'
+    : 'Väntar på NetFlow (IPFIX) från UniFi för bredare trafikvisning.';
   renderMap(data);
   for (const [key, rows] of Object.entries(data.rankings)) renderRanking(key, rows);
   get('last-seen').textContent = data.lastSeen
     ? format.format(data.stored) + ' sparade sedan start · senast logg ' + clock.format(data.lastSeen)
     : data.demo ? 'Exempeldata' : '';
   get('no-events').hidden = data.events.length !== 0;
+  get('no-events').textContent = data.totals.count ? 'Inga händelser för filtret under den valda perioden.' :
+    'Inga rapporterade internetflöden eller brandväggshändelser under den valda perioden.';
   // Preserve focus and the existing rows when a poll returns the same event window.
   const list = get('events');
   const signature = data.events.map(event => event.id).join(',');
@@ -129,13 +145,14 @@ function render(data) {
   list.dataset.events = signature;
   list.replaceChildren(...data.events.map(event => {
     const row = element('tr');
-    const ip = element('button', event.source);
+    const ip = element('button', event.remote);
     ip.type = 'button';
     ip.addEventListener('click', () => showEvent(event, data.demo));
     const cell = element('td');
     cell.append(ip);
     row.append(element('td', clock.format(event.ts)), cell, element('td', place(event)),
-      element('td', event.port ?? '—'), element('td', event.kind === 'ips' ? 'IPS' : 'Brandvägg', 'kind ' + event.kind));
+      element('td', event.port ?? '—'), element('td', directions[event.direction]),
+      element('td', event.kind === 'ips' ? 'IPS-blockerat' : actions[event.action], 'kind ' + event.kind + ' ' + event.action));
     return row;
   }));
 }
@@ -145,7 +162,7 @@ async function refresh() {
   active = true;
   const requested = revision;
   try {
-    const response = await fetch('/api/overview?period=' + period, {signal: AbortSignal.timeout(6000)});
+    const response = await fetch('/api/overview?period=' + period + '&action=' + action, {signal: AbortSignal.timeout(6000)});
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const data = await response.json();
     if (requested === revision) render(data);
@@ -166,5 +183,14 @@ for (const button of buttons) button.addEventListener('click', () => {
   for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
   void refresh();
 });
+for (const button of actionButtons) {
+  button.addEventListener('click', () => {
+    action = button.dataset.action;
+    revision++;
+    for (const item of actionButtons) item.setAttribute('aria-pressed', String(item === button));
+    void refresh();
+  });
+}
+
 void refresh();
 setInterval(refresh, 3000);
