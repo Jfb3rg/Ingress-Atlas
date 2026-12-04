@@ -55,7 +55,7 @@ jobs:
             --mount type=volume,source=atlas-smoke-data,target=/data \
             -e GATEWAY_IP=127.0.0.1 \
             -p 127.0.0.1:18091:8080 "$IMAGE:$GITHUB_SHA"
-          if ! curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:18091/health; then
+          if ! curl --retry 8 --retry-all-errors --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:18091/health; then
             docker logs ingress-atlas-smoke
             exit 1
           fi
