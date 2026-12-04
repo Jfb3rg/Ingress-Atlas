@@ -41,7 +41,7 @@ h2{font-size:15px;font-weight:650}
 .map-controls button{width:34px;height:34px;border:1px solid #325062;border-radius:6px;background:#0b1c2a;color:var(--text);font-size:19px;line-height:1}
 .map-controls button:hover:not(:disabled){background:#203644}
 .map-controls button:disabled{opacity:.55;cursor:default}
-#country-labels{fill:#c4d5df;stroke:#0a1a28;paint-order:stroke;font-weight:600;pointer-events:none;user-select:none}
+#country-labels{fill:#c4d5df;stroke:#0a1a28;paint-order:stroke;font-weight:600;opacity:.58;pointer-events:none;user-select:none}
 .map-note{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);padding:5px 12px;border:1px solid #325062;border-radius:6px;background:#0b1c2aef;color:#cbdae3;font-size:12px;text-align:center;width:max-content;max-width:92%}
 .route{fill:none;stroke:var(--orange);stroke-width:calc(1.15 * var(--map-inverse-zoom,1));opacity:.38;pointer-events:none}
 .route.ips{stroke:var(--purple)}
