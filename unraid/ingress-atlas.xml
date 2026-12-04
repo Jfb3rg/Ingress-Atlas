@@ -10,7 +10,7 @@
   <Overview>Svensk livekarta för blockerad trafik från UniFi Cloud Gateway Fiber. Ange routerns LAN-IP och skicka syslog till Unraids LAN-IP.</Overview>
   <Category>Network:Other</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
-  <Icon>https://raw.githubusercontent.com/Jfb3rg/Ingress-Atlas/main/public/icon.svg</Icon>
+  <Icon>https://raw.githubusercontent.com/Jfb3rg/Ingress-Atlas/main/unraid/icon.png</Icon>
   <ExtraParams>--restart=unless-stopped --cap-drop=ALL --security-opt=no-new-privileges:true --mount type=volume,source=ingress-atlas-data,target=/data</ExtraParams>
   <Config Name="Webbpanel" Target="8080" Default="8091" Mode="tcp" Description="Unraids port för webbpanelen." Type="Port" Display="always" Required="true" Mask="false">8091</Config>
   <Config Name="Syslog" Target="5514" Default="5514" Mode="udp" Description="Ange denna port i UniFi." Type="Port" Display="always" Required="true" Mask="false">5514</Config>
