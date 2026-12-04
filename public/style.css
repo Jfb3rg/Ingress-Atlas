@@ -98,3 +98,4 @@ dialog a{margin:0 16px;font-size:13px}
 .heading nav{flex-wrap:wrap}
 #marker-choices{list-style:none;padding:0 16px;margin:0}
 #marker-choices button{color:var(--cyan);text-align:left;overflow-wrap:anywhere}
+dialog dl[hidden]{display:none}
