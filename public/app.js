@@ -4,14 +4,36 @@ const actionButtons = [...document.querySelectorAll('[data-action]')];
 const format = new Intl.NumberFormat('sv-SE');
 const countries = new Intl.DisplayNames(['sv'], {type: 'region'});
 const clock = new Intl.DateTimeFormat('sv-SE', {timeStyle: 'medium'});
+const stamp = new Intl.DateTimeFormat('sv-SE', {dateStyle: 'short', timeStyle: 'short'});
 const arcLayer = get('arcs');
-const seen = new Set();
-let period = '15m';
-let action = 'all';
+const markerLayer = get('markers');
+const routeNodes = new Map();
+const markerNodes = new Map();
+const markerEvents = new Map();
+let period = choice('period', buttons.map(button => button.dataset.period), '15m');
+let action = choice('action', actionButtons.map(button => button.dataset.action), 'all');
 const actions = { blocked: 'Blockerat', allowed: 'Tillåtet', unknown: 'Ej klassat' };
 const directions = { inbound: 'Inkommande', outbound: 'Utgående' };
 let revision = 0;
 let active = false;
+
+function choice(key, options, fallback) {
+  try {
+    const saved = localStorage.getItem('ingress-atlas:' + key);
+    if (options.includes(saved)) return saved;
+  } catch {
+    // The currently selected view still works when storage is disabled.
+  }
+  return fallback;
+}
+
+function remember(key, value) {
+  try {
+    localStorage.setItem('ingress-atlas:' + key, value);
+  } catch {
+    // Changing the view should not fail when storage is disabled.
+  }
+}
 
 function element(tag, value, className) {
   const item = document.createElement(tag);
@@ -30,46 +52,104 @@ function project(lon, lat) {
   return [500 + lon * (2.68 - .83 * (lat / 90) ** 2), 260 - lat * 2.83];
 }
 
+function pointColor(event) {
+  if (event.kind === 'ips') return '#c7a6fd';
+  if (event.action === 'allowed') return '#62dfaa';
+  return event.action === 'unknown' ? '#77b7f4' : '#ffa27e';
+}
+
 function renderMap({home, points, geo, demo}) {
   const [hx, hy] = project(...home);
-  const oldPaths = new Map([...arcLayer.querySelectorAll('path')].map(path => [Number(path.dataset.id), path]));
-  const used = new Set();
-  const next = new Set();
-  const routes = [];
-  for (const {id, peer, lon, lat, kind, action, direction} of points) {
-    const key = peer + ':' + kind + ':' + action + ':' + direction;
-    if (used.has(key)) continue;
-    used.add(key);
+  const routes = new Set();
+  const clusters = new Map();
+  for (const point of points) {
+    const { remote, lon, lat, kind, action, direction } = point;
+    const key = [remote, kind, action, direction].join('/');
     const [x, y] = project(lon, lat);
+    const markerKey = [lon.toFixed(2), lat.toFixed(2)].join(',');
+    if (!clusters.has(markerKey)) clusters.set(markerKey, {x, y, peers: new Map()});
+    const { peers } = clusters.get(markerKey);
+    if (!peers.has(remote)) peers.set(remote, point);
+    if (routes.has(key)) continue;
+    routes.add(key);
+    if (routeNodes.has(key)) continue;
+
     const lift = Math.min(115, Math.hypot(x - hx, y - hy) * .32);
-    const color = kind === 'ips' ? '#c7a6fd' : action === 'allowed' ? '#62dfaa' : action === 'unknown' ? '#77b7f4' : '#ffa27e';
     const [startX, startY, endX, endY] = direction === 'outbound' ? [hx, hy, x, y] : [x, y, hx, hy];
-    const attributes = {
-      d: 'M ' + startX + ' ' + startY + ' Q ' + ((x + hx) / 2) + ' ' + ((y + hy) / 2 - lift) + ' ' + endX + ' ' + endY,
-      class: 'route ' + kind + ' ' + action + (period === '15m' && !seen.has(id) ? ' fresh' : ''),
-      pathLength: 1, 'data-id': id,
-    };
-    next.add(id);
-    routes.push(oldPaths.get(id) ?? svg('path', attributes), svg('circle', {cx:x,cy:y,r:2.7,fill:color}));
+    const d = 'M ' + startX + ' ' + startY + ' Q ' + ((x + hx) / 2) + ' ' + ((y + hy) / 2 - lift) + ' ' + endX + ' ' + endY;
+    const route = svg('g', {class:'route-group'});
+    const style = 'route ' + kind + ' ' + action;
+    route.append(svg('path', {d, class:style}), svg('path', {d, class:style + ' route-pulse', pathLength:1}));
+    routeNodes.set(key, route);
+    arcLayer.append(route);
   }
-  routes.push(svg('circle', {cx:hx,cy:hy,r:9,fill:'none',stroke:'#62dfd2','stroke-opacity':'.48'}));
-  routes.push(svg('circle', {cx:hx,cy:hy,r:4.7,fill:'#78f2da'}));
-  // Existing routes stay in the document so their animations don't restart while polling.
-  const fragment = document.createDocumentFragment();
-  for (const route of routes) {
-    if (route.parentNode === arcLayer) continue;
-    fragment.append(route);
+  for (const [key, route] of routeNodes) {
+    if (routes.has(key)) continue;
+    route.remove();
+    routeNodes.delete(key);
   }
-  for (const item of [...arcLayer.children]) {
-    if (!next.has(Number(item.dataset.id))) item.remove();
+
+  if (!markerLayer.querySelector('.home-marker')) {
+    markerLayer.append(svg('circle', {cx:hx, cy:hy, r:9, class:'home-marker'}));
+    markerLayer.append(svg('circle', {cx:hx, cy:hy, r:4.7, fill:'#78f2da'}));
   }
-  arcLayer.append(fragment);
-  seen.clear();
-  for (const id of next) seen.add(id);
-  get('map-count').textContent = used.size ? format.format(used.size) + ' rutter' : '';
+  for (const [key, old] of markerNodes) {
+    if (clusters.has(key)) continue;
+    old.remove();
+    markerNodes.delete(key);
+    markerEvents.delete(key);
+  }
+  for (const [key, {x, y, peers}] of clusters) {
+    const events = [...peers.values()];
+    markerEvents.set(key, events);
+    let dot = markerNodes.get(key);
+    if (!dot) {
+      dot = svg('g', {class:'map-marker', transform:'translate(' + x + ' ' + y + ')', tabindex:0, role:'button'});
+      dot.append(svg('circle', {r:11, class:'marker-target'}), svg('circle', {r:3.8, class:'marker-dot'}), svg('title', {}));
+      dot.addEventListener('click', () => showMarker(markerEvents.get(key), demo));
+      dot.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        showMarker(markerEvents.get(key), demo);
+      });
+      markerLayer.append(dot);
+      markerNodes.set(key, dot);
+    }
+    const [first] = events;
+    const description = events.length === 1 ? (first.network ?? first.remote) + ' · ' + place(first) :
+      format.format(events.length) + ' IP-adresser · ' + place(first);
+    dot.setAttribute('aria-label', description);
+    dot.querySelector('title').textContent = description;
+    const center = dot.querySelector('.marker-dot');
+    center.setAttribute('fill', pointColor(first));
+    center.setAttribute('r', events.length === 1 ? 3.8 : 5.2);
+  }
+
+  get('map-count').textContent = routes.size ? format.format(routes.size) + ' rutter' : '';
   const note = get('map-note');
-  note.hidden = Boolean(used.size);
+  note.hidden = Boolean(routes.size);
   note.textContent = !geo && !demo ? 'Geodatabasen kunde inte läsas in' : 'Inga kartpunkter för det valda filtret';
+}
+
+function showMarker(events, demo) {
+  if (!events?.length) return;
+  if (events.length === 1) return showEvent(events[0], demo);
+
+  const dialog = get('details');
+  const choices = get('marker-choices');
+  get('detail-title').textContent = place(events[0]);
+  get('detail-items').hidden = true;
+  get('abuse-link').hidden = true;
+  choices.replaceChildren(...events.map(event => {
+    const row = element('li');
+    const button = element('button', event.network ? event.remote + ' · ' + event.network : event.remote);
+    button.type = 'button';
+    button.addEventListener('click', () => showEvent(event, demo));
+    row.append(button);
+    return row;
+  }));
+  choices.hidden = false;
+  if (!dialog.open) dialog.showModal();
 }
 
 function renderRanking(id, records) {
@@ -78,14 +158,15 @@ function renderRanking(id, records) {
     list.replaceChildren(element('li', 'Inga uppgifter', 'muted'));
     return;
   }
-  list.replaceChildren(...records.map(({label, count}) => {
+  list.replaceChildren(...records.map(({label, count, network}) => {
     const item = element('li');
     const meter = element('progress');
     meter.value = count;
     meter.max = records[0].count;
     meter.setAttribute('aria-hidden', 'true');
     const title = element('span', id === 'country' ? countries.of(label) : label);
-    title.title = title.textContent;
+    title.title = network ? label + ' · ' + network : title.textContent;
+    if (network) title.append(element('small', network, 'network-name'));
     item.append(title, meter, element('span', format.format(count)));
     return item;
   }));
@@ -96,6 +177,9 @@ function place(event) {
 }
 
 function showEvent(event, demo) {
+  get('detail-title').textContent = 'Händelse';
+  get('marker-choices').hidden = true;
+  get('detail-items').hidden = false;
   const items = Object.entries({
     'Tid': new Date(event.ts).toLocaleString('sv-SE'),
     'Källa': event.source,
@@ -116,31 +200,36 @@ function showEvent(event, demo) {
   const link = get('abuse-link');
   link.hidden = demo;
   if (!demo) link.href = 'https://www.abuseipdb.com/check/' + encodeURIComponent(event.remote);
-  get('details').showModal();
+  const dialog = get('details');
+  if (!dialog.open) dialog.showModal();
 }
 
 function render(data) {
   const status = get('status');
-  status.textContent = data.demo ? 'Demoläge' : data.flowPackets ? 'IPFIX mottagen' : data.received ? 'Syslog mottagen' : 'Väntar på trafikdata';
-  status.dataset.state = data.demo || data.received || data.flowPackets ? 'ok' : 'warning';
+  status.textContent = data.demo ? 'Demoläge' : data.flowPackets ? 'IPFIX mottagen' : data.received ? 'Syslog mottagen' :
+    data.latestStored ? 'Sparad historik' : 'Väntar på trafikdata';
+  status.dataset.state = data.demo || data.received || data.flowPackets || data.latestStored ? 'ok' : 'warning';
   for (const key of ['count', 'blocked', 'allowed', 'unknown']) get(key).textContent = format.format(data.totals[key]);
-  get('geo-credit').hidden = data.geoSource !== 'db-ip';
+  get('geo-credit').hidden = data.geoSource !== 'db-ip' && data.asnSource !== 'db-ip';
   const flow = get('flow-status');
   flow.hidden = data.demo;
-  flow.textContent = data.flowPackets
-    ? format.format(data.flowEvents) + ' sparade IPFIX-flöden sedan start (exporterat urval)'
-    : 'Väntar på NetFlow (IPFIX) från UniFi för bredare trafikvisning.';
+  const note = [];
+  if (data.totals.flows) note.push(format.format(data.totals.flows) + ' IPFIX-flöden i perioden (exporterat urval)');
+  else if (!data.flowPackets) note.push('Väntar på NetFlow (IPFIX) från UniFi.');
+  if (Number.parseInt(period, 10) > data.retentionDays && period.endsWith('d')) {
+    note.push('Containern sparar ' + data.retentionDays + ' dagar. Ändra lagringstiden i Unraid för längre historik.');
+  }
+  flow.textContent = note.join(' · ');
   renderMap(data);
   for (const [key, rows] of Object.entries(data.rankings)) renderRanking(key, rows);
-  get('last-seen').textContent = data.lastSeen
-    ? format.format(data.stored) + ' sparade sedan start · senast logg ' + clock.format(data.lastSeen)
-    : data.demo ? 'Exempeldata' : '';
+  get('last-seen').textContent = data.demo ? 'Exempeldata' : data.latestStored
+    ? 'Senast sparad ' + stamp.format(data.latestStored) : '';
   get('no-events').hidden = data.events.length !== 0;
   get('no-events').textContent = data.totals.count ? 'Inga händelser för filtret under den valda perioden.' :
     'Inga rapporterade internetflöden eller brandväggshändelser under den valda perioden.';
   // Preserve focus and the existing rows when a poll returns the same event window.
   const list = get('events');
-  const signature = data.events.map(event => event.id).join(',');
+  const signature = period + ':' + data.events.map(event => event.id).join(',');
   if (list.dataset.events === signature) return;
   list.dataset.events = signature;
   list.replaceChildren(...data.events.map(event => {
@@ -150,7 +239,9 @@ function render(data) {
     ip.addEventListener('click', () => showEvent(event, data.demo));
     const cell = element('td');
     cell.append(ip);
-    row.append(element('td', clock.format(event.ts)), cell, element('td', place(event)),
+    if (event.network) cell.append(element('small', event.network, 'network-name'));
+    const time = period.endsWith('d') ? stamp.format(event.ts) : clock.format(event.ts);
+    row.append(element('td', time), cell, element('td', place(event)),
       element('td', event.port ?? '—'), element('td', directions[event.direction]),
       element('td', event.kind === 'ips' ? 'IPS-blockerat' : actions[event.action], 'kind ' + event.kind + ' ' + event.action));
     return row;
@@ -176,16 +267,22 @@ async function refresh() {
   }
 }
 
-for (const button of buttons) button.addEventListener('click', () => {
-  if (button.dataset.period === period) return;
-  period = button.dataset.period;
-  revision++;
-  for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
-  void refresh();
-});
+for (const button of buttons) {
+  button.setAttribute('aria-pressed', String(button.dataset.period === period));
+  button.addEventListener('click', () => {
+    if (button.dataset.period === period) return;
+    period = button.dataset.period;
+    remember('period', period);
+    revision++;
+    for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+    void refresh();
+  });
+}
 for (const button of actionButtons) {
+  button.setAttribute('aria-pressed', String(button.dataset.action === action));
   button.addEventListener('click', () => {
     action = button.dataset.action;
+    remember('action', action);
     revision++;
     for (const item of actionButtons) item.setAttribute('aria-pressed', String(item === button));
     void refresh();

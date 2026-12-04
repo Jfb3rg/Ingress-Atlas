@@ -8,7 +8,8 @@ COPY geo-download.mjs ./
 RUN node geo-download.mjs
 COPY LICENSE GEO-DATA.md server.mjs unifi.mjs ipfix.mjs ./
 COPY public/ ./public/
-ENV NODE_ENV=production DATA_DIR=/data GEO_DIR=/geo
+ARG BUILD_REVISION=local
+ENV NODE_ENV=production DATA_DIR=/data GEO_DIR=/geo BUILD_REVISION=$BUILD_REVISION
 USER node
 EXPOSE 8080/tcp 5514/udp 2055/udp
 CMD ["node", "server.mjs"]

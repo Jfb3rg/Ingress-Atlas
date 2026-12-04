@@ -1,6 +1,6 @@
 # Ingress Atlas
 
-Ingress Atlas visar rapporterad internettrafik från en UniFi Cloud Gateway Fiber på en lokal karta. Webbpanelen visar de senaste 15 minuterna, 1 timme eller 24 timmar, med topplistor och filter för blockerad, tillåten och oklassad trafik. Brandväggs- och IPS-blockeringar har egna markeringar.
+Ingress Atlas visar rapporterad internettrafik från en UniFi Cloud Gateway Fiber på en lokal karta. Du kan välja de senaste 15 minuterna, 1 timme, 24 timmar, 7 dagar, 14 dagar eller 30 dagar och filtrera på blockerad, tillåten och oklassad trafik. Kartans pulser följer trafikens riktning. Klicka på en kartpunkt eller extern IP för att se händelsens detaljer. Webbpanelen kommer ihåg ditt valda tidsintervall och trafikfilter när sidan laddas om.
 
 ## Starta på Unraid
 
@@ -14,9 +14,9 @@ curl -fL https://raw.githubusercontent.com/Jfb3rg/Ingress-Atlas/main/unraid/ingr
 1. Öppna **Docker → Add Container** och välj **Ingress-Atlas** under **User Templates**. Ladda om Docker-fliken om mallen inte visas direkt.
 2. Ange **UCG Fibers LAN-IP** i fältet **UCG Fibers LAN-IP**. Klicka på **Apply**. Unraid hämtar den färdiga imagen från GitHub Container Registry.
 3. Öppna webbpanelen via **WebUI** i containerns meny. Standardportarna är **8091/TCP** för webbpanelen, **5514/UDP** för syslog och **2055/UDP** för NetFlow (IPFIX).
-4. Använd **Check for Updates** på Docker-fliken för att hämta nya versioner.
+4. Nya ändringar på `main` byggs och publiceras automatiskt till `ghcr.io/jfb3rg/ingress-atlas:latest` när Docker-testen passerar. På Unraid hittar du imagen via **Docker → Check for Updates → Update** för **Ingress-Atlas**.
 
-Containern sparar SQLite i Docker-volymen `ingress-atlas-data`. Standardlagringen är sju dagar. Webbpanelen innehåller IP-adresser och är avsedd för ditt betrodda LAN. Behåll alla tre portarna på LAN-sidan.
+Containern sparar SQLite i Docker-volymen `ingress-atlas-data`, så historiken finns kvar efter en imageuppdatering. Standardlagringen är 30 dagar. Om din befintliga mall har **Lagringstid i dagar** satt till 7, ändra värdet till **30** under **Edit → Advanced View**. Historiken fylls på från de händelser som finns kvar. Webbpanelen innehåller IP-adresser och är avsedd för ditt betrodda LAN. Behåll alla tre portarna på LAN-sidan.
 
 Om du uppdaterar en redan installerad container, välj **Docker → Ingress-Atlas → Edit → Add another Path, Port, Variable, Label or Device** och lägg till **Port**. Sätt **Container Port** och **Host Port** till **2055** och välj **UDP**. Klicka på **Save** och sedan **Apply**.
 
@@ -44,7 +44,7 @@ Sätt `GATEWAY_IP` till UCG Fibers LAN-IP och `ATLAS_BIND_IP` till Docker-värde
 
 ## Geodata
 
-Docker-imagen innehåller **DB-IP City Lite** och gör IP-uppslagen lokalt. Kartpunkter visas när appen har fått en händelse med en plats som går att slå upp. [Geodata och licens](GEO-DATA.md)
+Docker-imagen innehåller **DB-IP City Lite** och **DB-IP ASN Lite** och gör IP-uppslagen lokalt. När uppslag är tillgängliga visar den både kartpunkter och nätorganisationer. [Geodata och licens](GEO-DATA.md)
 
 Om du vill använda **GeoLite2 City** i stället, lägg `GeoLite2-City.mmdb` i mappen som mappas till `/geo`. Du kan också lägga till `GeoLite2-ASN.mmdb` för nätägare. I Unraid-mallen är standardmappen `/mnt/user/appdata/ingress-atlas/geo`. Starta om containern efter ändringen.
 

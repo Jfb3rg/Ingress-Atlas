@@ -23,6 +23,9 @@
         <button data-period="15m" aria-pressed="true">15 min</button>
         <button data-period="1h" aria-pressed="false">1 timme</button>
         <button data-period="24h" aria-pressed="false">24 timmar</button>
+        <button data-period="7d" aria-pressed="false">7 dagar</button>
+        <button data-period="14d" aria-pressed="false">14 dagar</button>
+        <button data-period="30d" aria-pressed="false">30 dagar</button>
       </nav>
     </div>
     <nav class="traffic-filters" aria-label="Trafikfilter">
@@ -42,7 +45,10 @@
         <header class="section-head"><h2>Världskarta</h2><span id="map-count" class="muted"></span></header>
         <div class="map">
           <img src="/world.svg" alt="">
-          <svg id="arcs" viewBox="0 0 1000 500" aria-hidden="true"></svg>
+          <svg viewBox="0 0 1000 500" role="group" aria-label="Klickbara platser för rapporterad trafik">
+            <g id="arcs" aria-hidden="true"></g>
+            <g id="markers"></g>
+          </svg>
           <div id="map-note" class="map-note" hidden></div>
         </div>
         <div class="legend"><span><i></i>Blockerat</span><span><i></i>IPS-blockerat</span><span><i></i>Tillåtet</span><span><i></i>Ej klassat</span><span><i></i>Din region</span><a id="geo-credit" hidden href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">Geodata från DB-IP</a></div>
@@ -66,7 +72,8 @@
     <p id="flow-status" class="flow-status muted" hidden></p>
   </main>
   <dialog id="details">
-    <div class="section-head"><h2>Händelse</h2><form method="dialog"><button aria-label="Stäng">Stäng</button></form></div>
+    <div class="section-head"><h2 id="detail-title">Händelse</h2><form method="dialog"><button aria-label="Stäng">Stäng</button></form></div>
+    <ul id="marker-choices" hidden></ul>
     <dl id="detail-items"></dl>
     <a id="abuse-link" target="_blank" rel="noopener noreferrer">Öppna i AbuseIPDB ↗</a>
   </dialog>

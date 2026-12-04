@@ -14,7 +14,7 @@ const gateway = env.GATEWAY_IP ?? '';
 const udpPort = Number(env.SYSLOG_PORT ?? 5514);
 const ipfixPort = Number(env.IPFIX_PORT ?? 2055);
 const webPort = Number(env.WEB_PORT ?? 8080);
-const days = Number(env.RETENTION_DAYS ?? 7);
+const days = Number(env.RETENTION_DAYS ?? 30);
 const home = [Number(env.HOME_LON ?? 15), Number(env.HOME_LAT ?? 62)];
 if (!demo && isIP(gateway) !== 4) throw new Error('Ange routerns IPv4-adress i GATEWAY_IP.');
 if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error('RETENTION_DAYS måste vara 1–365.');
@@ -64,12 +64,19 @@ const remote = 'COALESCE(peer, source)';
 const stats = database.prepare([
   'SELECT COUNT(*) AS count, COUNT(DISTINCT ' + remote + ') AS sources, COUNT(DISTINCT country) AS countries,',
   "COALESCE(SUM(action = 'blocked'), 0) AS blocked, COALESCE(SUM(action = 'allowed'), 0) AS allowed,",
-  "COALESCE(SUM(action = 'unknown'), 0) AS unknown, COALESCE(SUM(kind = 'ips'), 0) AS ips",
+  "COALESCE(SUM(action = 'unknown'), 0) AS unknown, COALESCE(SUM(kind = 'ips'), 0) AS ips,",
+  "COALESCE(SUM(kind = 'flow'), 0) AS flows",
   'FROM events WHERE ' + scope,
 ].join(' '));
 const latest = database.prepare('SELECT *, ' + remote + ' AS remote FROM events WHERE ' + scope + ' ORDER BY ts DESC, id DESC LIMIT 50');
-const mapped = database.prepare('SELECT id, ' + remote + ' AS peer, lon, lat, kind, action, direction FROM events WHERE ' +
-  scope + ' AND lon IS NOT NULL AND lat IS NOT NULL ORDER BY ts DESC, id DESC LIMIT 70');
+const mapped = database.prepare([
+  'WITH recent AS (SELECT id, ' + remote + ' AS remote, kind, action, direction FROM events WHERE ' +
+  scope + ' ORDER BY ts DESC, id DESC LIMIT 800),',
+  'representative AS (SELECT MAX(id) AS id FROM recent GROUP BY remote, kind, action, direction',
+  'ORDER BY id DESC LIMIT 70)',
+  'SELECT events.*, ' + remote + ' AS remote FROM representative JOIN events USING (id) ORDER BY events.ts DESC, events.id DESC',
+].join(' '));
+const mostRecent = database.prepare('SELECT MAX(ts) AS time FROM events');
 const ranking = Object.fromEntries(Object.entries({country: 'country', port: 'port', source: remote}).map(([id, field]) => [
   id,
   database.prepare('SELECT ' + field + ' AS label, count(*) AS count FROM events WHERE ' + scope + ' AND ' +
@@ -86,18 +93,24 @@ const geoDir = env.GEO_DIR ?? data;
 let cityDb;
 let asnDb;
 let geoSource = null;
+let asnSource = null;
 async function loadGeo() {
   const maxmindCity = join(geoDir, 'GeoLite2-City.mmdb');
   const builtinCity = env.BUILTIN_GEO_DB ?? '/app/geo/dbip-city.mmdb';
-  const asn = join(geoDir, 'GeoLite2-ASN.mmdb');
+  const maxmindAsn = join(geoDir, 'GeoLite2-ASN.mmdb');
+  const builtinAsn = env.BUILTIN_ASN_DB ?? '/app/geo/dbip-asn.mmdb';
   const city = [maxmindCity, builtinCity].find(existsSync);
-  if (!city && !existsSync(asn)) return;
+  const asn = [maxmindAsn, builtinAsn].find(existsSync);
+  if (!city && !asn) return;
   const { open } = await import('maxmind');
   if (city) {
     cityDb = await open(city);
     geoSource = city === maxmindCity ? 'maxmind' : 'db-ip';
   }
-  if (existsSync(asn)) asnDb = await open(asn);
+  if (asn) {
+    asnDb = await open(asn);
+    asnSource = asn === maxmindAsn ? 'maxmind' : 'db-ip';
+  }
 }
 if (!demo) await loadGeo();
 
@@ -112,9 +125,25 @@ function geolocate(source) {
   return {
     country: country?.iso_code,
     city: city?.city?.names?.en,
-    network: asnDb?.get(source)?.autonomous_system_organization,
+    network: networkName(source),
     lon: city?.location?.longitude,
     lat: city?.location?.latitude,
+  };
+}
+function networkName(address) {
+  const entry = asnDb?.get(address);
+  return entry?.autonomous_system_organization ?? entry?.autonomousSystemOrganization ?? null;
+}
+
+function enrich(event) {
+  const geo = event.lat == null || event.lon == null ? geolocate(event.remote) : null;
+  return {
+    ...event,
+    network: event.network ?? geo?.network ?? networkName(event.remote),
+    city: event.city ?? geo?.city ?? null,
+    country: event.country ?? geo?.country ?? null,
+    lat: event.lat ?? geo?.lat ?? null,
+    lon: event.lon ?? geo?.lon ?? null,
   };
 }
 const demoPlaces = [
@@ -190,8 +219,31 @@ if (demo) {
   await new Promise(resolve => flow.bind(ipfixPort, '0.0.0.0', resolve));
   console.log('IPFIX UDP ' + ipfixPort + ' från ' + gateway);
 }
-const windows = { '15m': 900_000, '1h': 3_600_000, '24h': 86_400_000 };
+const day = 86_400_000;
+const windows = { '15m': 900_000, '1h': 3_600_000, '24h': day, '7d': 7 * day, '14d': 14 * day, '30d': 30 * day };
 const actions = new Set(['all', 'allowed', 'blocked', 'unknown']);
+const overviews = new Map();
+
+function overview(period, action) {
+  const key = period + ':' + action;
+  const window = windows[period];
+  const now = Date.now();
+  const cached = overviews.get(key);
+  if (cached && cached.until > now) return cached.value;
+
+  const since = now - window;
+  const query = [since, action, action];
+  const rankings = Object.fromEntries(Object.entries(ranking).map(([field, dbQuery]) => [field, dbQuery.all(...query)]));
+  rankings.source = rankings.source.map(row => ({ ...row, network: networkName(row.label) }));
+  const value = {
+    totals: stats.get(since, 'all', 'all'),
+    events: latest.all(...query).map(enrich),
+    points: mapped.all(...query).map(enrich).filter(event => event.lat !== null && event.lon !== null),
+    rankings,
+  };
+  overviews.set(key, { value, until: now + (window > day ? 45_000 : window === day ? 15_000 : period === '1h' ? 3_000 : 0) });
+  return value;
+}
 
 function json(response, value, status = 200) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -204,22 +256,24 @@ createServer((request, response) => {
   if (request.method !== 'GET' || !request.url?.startsWith('/')) return json(response, { error: 'Ej tillåtet' }, 405);
   const url = new URL('http://localhost' + request.url);
   const intake = { received, stored, lastSeen, flowPackets, flowEvents, lastFlow };
-  if (url.pathname === '/health') return json(response, { ok: true, demo, geoSource, ...intake });
+  if (url.pathname === '/health') {
+    return json(response, {
+      ok: true, revision: env.BUILD_REVISION ?? 'local', demo, geoSource, asnSource,
+      retentionDays: days, latestStored: mostRecent.get().time, ...intake,
+    });
+  }
   if (url.pathname === '/api/overview') {
     const period = url.searchParams.get('period') ?? '15m';
     const action = url.searchParams.get('action') ?? 'all';
     if (!Object.hasOwn(windows, period)) return json(response, { error: 'Okänd period' }, 400);
     if (!actions.has(action)) return json(response, { error: 'Okänt trafikfilter' }, 400);
-    const since = Date.now() - windows[period];
-    const query = [since, action, action];
     return json(response, {
-      demo, geo: demo || Boolean(cityDb), geoSource, home, ...intake,
-      totals: stats.get(since, 'all', 'all'), events: latest.all(...query), points: mapped.all(...query),
-      rankings: Object.fromEntries(Object.entries(ranking).map(([field, dbQuery]) => [field, dbQuery.all(...query)])),
+      demo, geo: demo || Boolean(cityDb), geoSource, asnSource, home,
+      latestStored: mostRecent.get().time, retentionDays: days, ...intake, ...overview(period, action),
     });
   }
   const asset = assets.get(url.pathname);
   if (!asset) return json(response, { error: 'Sidan finns inte' }, 404);
-  response.writeHead(200, { 'Content-Type': asset[1] });
+  response.writeHead(200, { 'Content-Type': asset[1], 'Cache-Control': 'no-cache' });
   response.end(asset[0]);
 }).listen(webPort, '0.0.0.0', () => console.log('Ingress Atlas HTTP ' + webPort));
