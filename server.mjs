@@ -162,7 +162,7 @@ function example(i, ts) {
 }
 let received = 0;
 let stored = 0;
-// The ten latest syslog lines the parser could not read, kept in memory only, for /debug/syslog.
+// The ten latest firewall-like syslog lines the parser could not read, kept in memory only, for /debug/syslog.
 const unparsed = [];
 let lastSeen = null;
 let flowPackets = 0;
@@ -184,7 +184,8 @@ if (demo) {
     for (const line of message.toString('utf8', 0, 16384).split(/\r?\n/).slice(0, 16)) {
       const event = parseUniFi(line, options);
       if (!event) {
-        if (line.trim()) unparsed.unshift({ time: lastSeen, line: line.slice(0, 2000) });
+        // Only keep lines that look like traffic logs, so system chatter does not push them out.
+        if (/CEF:|\bSRC=|\bDST=|firewall|block|drop/i.test(line)) unparsed.unshift({ time: lastSeen, line: line.slice(0, 2000) });
         unparsed.length = Math.min(unparsed.length, 10);
         continue;
       }

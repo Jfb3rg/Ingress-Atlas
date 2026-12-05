@@ -206,14 +206,14 @@ describe('demoläge (minnesdatabas)', () => {
 });
 
 describe('databas på disk', () => {
-  test('/debug/syslog visar de senaste raderna som inte kunde tolkas', async () => {
+  test('/debug/syslog visar de senaste brandväggsraderna som inte kunde tolkas', async () => {
     const probe = createSocket('udp4');
     await new Promise(resolve => probe.bind(0, '127.0.0.1', resolve));
     const syslogPort = probe.address().port;
     await new Promise(resolve => probe.close(resolve));
     const server = await realServer(folder(), { SYSLOG_PORT: String(syslogPort) });
     const sender = createSocket('udp4');
-    await new Promise(resolve => sender.send('ucg okänd rad 1\nucg okänd rad 2', syslogPort, '127.0.0.1', resolve));
+    await new Promise(resolve => sender.send('ucg earlyoom: mem avail\nucg firewall okänd rad 1\nucg kernel: [X] SRC=1.2.3.4 okänd rad 2', syslogPort, '127.0.0.1', resolve));
     sender.close();
     let body;
     for (let i = 0; i < 50 && !body?.received; i++) {
@@ -222,7 +222,7 @@ describe('databas på disk', () => {
     }
     assert.equal(body.received, 1);
     assert.equal(body.stored, 0);
-    assert.deepEqual(body.unparsed.map(entry => entry.line), ['ucg okänd rad 2', 'ucg okänd rad 1']);
+    assert.deepEqual(body.unparsed.map(entry => entry.line), ['ucg kernel: [X] SRC=1.2.3.4 okänd rad 2', 'ucg firewall okänd rad 1']);
     await server.stop();
   });
   test('migrerar en äldre tabell och kan startas igen', async () => {
