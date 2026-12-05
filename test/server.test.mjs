@@ -1,0 +1,298 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { after, before, describe, test } from 'node:test';
+
+const serverPath = new URL('../server.mjs', import.meta.url);
+const day = 86_400_000;
+const running = new Set();
+const folders = [];
+
+after(() => {
+  for (const child of running) child.kill();
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+});
+
+function folder() {
+  const path = mkdtempSync(join(tmpdir(), 'atlas-test-'));
+  folders.push(path);
+  return path;
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createServer().once('error', reject).listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+// Runs server.mjs in its own process, without geodata and with UDP on random ports.
+async function start(env = {}) {
+  const port = await freePort();
+  const child = spawn(process.execPath, ['--no-warnings', serverPath.pathname], {
+    env: {
+      PATH: process.env.PATH,
+      WEB_PORT: String(port), SYSLOG_PORT: '0', IPFIX_PORT: '0',
+      GEO_DIR: '/nonexistent', BUILTIN_GEO_DB: '/nonexistent', BUILTIN_ASN_DB: '/nonexistent',
+      ...env,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  running.add(child);
+  let output = '';
+  child.stdout.on('data', chunk => { output += chunk; });
+  child.stderr.on('data', chunk => { output += chunk; });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Servern startade inte:\n' + output)), 10_000);
+    child.stdout.on('data', () => {
+      if (output.includes('Ingress Atlas HTTP')) { clearTimeout(timer); resolve(); }
+    });
+    child.once('exit', code => { clearTimeout(timer); reject(new Error('Servern avslutades (' + code + '):\n' + output)); });
+  });
+  const base = 'http://127.0.0.1:' + port;
+  return {
+    base,
+    get: async path => {
+      const response = await fetch(base + path);
+      return { status: response.status, headers: response.headers, body: await response.json() };
+    },
+    stop: () => new Promise(resolve => {
+      running.delete(child);
+      if (child.exitCode !== null) return resolve();
+      child.once('exit', resolve);
+      child.kill();
+    }),
+  };
+}
+
+function run(env) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, ['--no-warnings', serverPath.pathname], {
+      env: { PATH: process.env.PATH, WEB_PORT: '0', SYSLOG_PORT: '0', IPFIX_PORT: '0', ...env },
+    });
+    let output = '';
+    child.stderr.on('data', chunk => { output += chunk; });
+    const timer = setTimeout(() => child.kill(), 10_000);
+    child.on('exit', code => { clearTimeout(timer); resolve({ code, output }); });
+  });
+}
+
+const legacySchema = [
+  'CREATE TABLE events (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL,',
+  'destination TEXT, protocol TEXT, port INTEGER, kind TEXT NOT NULL, label TEXT,',
+  'country TEXT, city TEXT, network TEXT, lon REAL, lat REAL);',
+].join(' ');
+const columns = database => database.prepare('PRAGMA table_info(events)').all().map(row => row.name);
+
+function realServer(dataDir, env = {}) {
+  return start({ DATA_DIR: dataDir, GATEWAY_IP: '127.0.0.1', ...env });
+}
+
+describe('demoläge (minnesdatabas)', () => {
+  let server;
+  before(async () => { server = await start({ DEMO_MODE: '1' }); });
+  after(() => server.stop());
+
+  test('/health beskriver demoläget', async () => {
+    const { status, body } = await server.get('/health');
+    assert.equal(status, 200);
+    assert.equal(body.ok, true);
+    assert.equal(body.demo, true);
+    assert.equal(body.retentionDays, 30);
+    assert.equal(typeof body.latestStored, 'number');
+  });
+
+  test('/api/overview returnerar händelser, kartpunkter och topplistor', async () => {
+    const { status, headers, body } = await server.get('/api/overview?period=24h');
+    assert.equal(status, 200);
+    assert.equal(headers.get('cache-control'), 'no-store');
+    assert.equal(headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(body.demo, true);
+    assert.equal(body.geo, true);
+    assert.deepEqual(body.home, [15, 62]);
+
+    const { totals } = body;
+    assert.ok(totals.count >= 245, 'alla demohändelser ryms inom 24 timmar');
+    assert.equal(totals.blocked + totals.allowed + totals.unknown, totals.count);
+    assert.equal(totals.sources, 7);
+    assert.equal(totals.countries, 7);
+    assert.ok(totals.ips > 0 && totals.flows > 0);
+
+    assert.equal(body.events.length, 50);
+    for (let i = 1; i < body.events.length; i++) assert.ok(body.events[i - 1].ts >= body.events[i].ts);
+    for (const event of body.events) {
+      assert.equal(event.remote, event.peer);
+      assert.equal(typeof event.lat, 'number');
+      assert.equal(event.network, 'Exempelnät');
+    }
+
+    assert.ok(body.points.length > 0 && body.points.length <= 70);
+    const groups = body.points.map(point => [point.remote, point.kind, point.action, point.direction].join());
+    assert.equal(new Set(groups).size, groups.length, 'en kartpunkt per adress, typ, åtgärd och riktning');
+
+    for (const list of Object.values(body.rankings)) {
+      assert.ok(list.length <= 6);
+      for (let i = 1; i < list.length; i++) assert.ok(list[i - 1].count >= list[i].count);
+    }
+    assert.deepEqual(Object.keys(body.rankings).sort(), ['country', 'port', 'source']);
+    assert.ok(body.rankings.source.every(row => 'network' in row));
+  });
+
+  test('trafikfiltret begränsar listor men inte totalsummor', async () => {
+    const all = (await server.get('/api/overview?period=24h')).body;
+    const { body } = await server.get('/api/overview?period=24h&action=blocked');
+    assert.ok(body.events.length > 0);
+    assert.ok(body.events.every(event => event.action === 'blocked'));
+    assert.ok(body.points.every(event => event.action === 'blocked'));
+    const ranked = body.rankings.port.reduce((sum, row) => sum + row.count, 0);
+    assert.equal(ranked, all.totals.blocked);
+    assert.equal(body.totals.count, all.totals.count);
+  });
+
+  test('kortare perioder innehåller färre händelser', async () => {
+    const short = (await server.get('/api/overview?period=15m')).body;
+    const long = (await server.get('/api/overview?period=24h')).body;
+    assert.ok(short.totals.count >= 45);
+    assert.ok(short.totals.count < long.totals.count);
+    assert.ok(short.events.every(event => event.ts >= Date.now() - 900_000 - 5_000));
+  });
+
+  test('ogiltiga förfrågningar avvisas', async () => {
+    assert.deepEqual(await server.get('/api/overview?period=2h').then(r => [r.status, r.body]),
+      [400, { error: 'Okänd period' }]);
+    assert.deepEqual(await server.get('/api/overview?action=dropped').then(r => [r.status, r.body]),
+      [400, { error: 'Okänt trafikfilter' }]);
+    assert.equal((await server.get('/finns-inte')).status, 404);
+    const post = await fetch(server.base + '/api/overview', { method: 'POST' });
+    assert.equal(post.status, 405);
+  });
+
+  test('statiska filer serveras med säkerhetshuvuden', async () => {
+    const response = await fetch(server.base + '/');
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /text\/html/);
+    assert.match(response.headers.get('content-security-policy'), /default-src 'self'/);
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  });
+});
+
+describe('databas på disk', () => {
+  test('migrerar en äldre tabell och kan startas igen', async () => {
+    const dir = folder();
+    const file = join(dir, 'atlas.sqlite');
+    const old = new DatabaseSync(file);
+    old.exec(legacySchema);
+    old.prepare('INSERT INTO events (ts, source, destination, protocol, port, kind) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(Date.now() - 60_000, '8.8.8.8', '192.168.1.1', 'TCP', 22, 'firewall');
+    old.close();
+
+    let server = await realServer(dir);
+    const { body } = await server.get('/api/overview?period=1h');
+    assert.equal(body.demo, false);
+    assert.equal(body.geo, false);
+    assert.equal(body.totals.count, 1);
+    assert.equal(body.totals.blocked, 1);
+    const [event] = body.events;
+    assert.equal(event.action, 'blocked');
+    assert.equal(event.direction, 'inbound');
+    assert.equal(event.peer, null);
+    assert.equal(event.remote, '8.8.8.8');
+    assert.deepEqual(body.points, [], 'utan geodata blir det inga kartpunkter');
+    await server.stop();
+
+    const database = new DatabaseSync(file);
+    assert.deepEqual(columns(database).slice(-3), ['action', 'direction', 'peer']);
+    database.close();
+
+    server = await realServer(dir);
+    assert.equal((await server.get('/api/overview?period=1h')).body.totals.count, 1);
+    await server.stop();
+  });
+
+  test('skapar en ny databas med alla kolumner', async () => {
+    const dir = folder();
+    const server = await realServer(join(dir, 'ny'));
+    const { body } = await server.get('/health');
+    assert.equal(body.latestStored, null);
+    await server.stop();
+    const database = new DatabaseSync(join(dir, 'ny', 'atlas.sqlite'));
+    assert.deepEqual(columns(database), ['id', 'ts', 'source', 'destination', 'protocol', 'port', 'kind', 'label',
+      'country', 'city', 'network', 'lon', 'lat', 'action', 'direction', 'peer']);
+    database.close();
+  });
+
+  test('rensar händelser äldre än RETENTION_DAYS vid start', async () => {
+    const dir = folder();
+    const database = new DatabaseSync(join(dir, 'atlas.sqlite'));
+    database.exec(legacySchema);
+    const add = database.prepare('INSERT INTO events (ts, source, kind) VALUES (?, ?, ?)');
+    const now = Date.now();
+    add.run(now - 3 * day, '203.0.113.1', 'firewall');
+    add.run(now - 2 * day - 60_000, '203.0.113.2', 'firewall');
+    add.run(now - 2 * day + 60_000, '203.0.113.3', 'firewall');
+    add.run(now - 3_600_000, '203.0.113.4', 'firewall');
+    database.close();
+
+    const server = await realServer(dir, { RETENTION_DAYS: '2' });
+    const { body } = await server.get('/health');
+    assert.equal(body.retentionDays, 2);
+    await server.stop();
+
+    const after = new DatabaseSync(join(dir, 'atlas.sqlite'));
+    const left = after.prepare('SELECT source FROM events ORDER BY ts').all().map(row => row.source);
+    after.close();
+    assert.deepEqual(left, ['203.0.113.3', '203.0.113.4']);
+  });
+
+  test('cachar långa perioder men inte de kortaste', async () => {
+    const dir = folder();
+    const server = await realServer(dir);
+    const before = {
+      short: (await server.get('/api/overview?period=15m')).body,
+      long: (await server.get('/api/overview?period=7d')).body,
+    };
+    assert.equal(before.short.totals.count, 0);
+    assert.equal(before.long.totals.count, 0);
+
+    const database = new DatabaseSync(join(dir, 'atlas.sqlite'));
+    database.exec('PRAGMA busy_timeout=3000;');
+    const ts = Date.now();
+    database.prepare('INSERT INTO events (ts, source, kind, action, direction, peer) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(ts, '8.8.8.8', 'firewall', 'allowed', 'outbound', '8.8.8.8');
+    database.close();
+
+    const short = (await server.get('/api/overview?period=15m')).body;
+    const long = (await server.get('/api/overview?period=7d')).body;
+    const filtered = (await server.get('/api/overview?period=7d&action=allowed')).body;
+    await server.stop();
+
+    assert.equal(short.totals.count, 1, '15 minuter läses alltid på nytt');
+    assert.equal(short.events[0].action, 'allowed');
+    assert.equal(long.totals.count, 0, '7 dagar svarar ur cachen');
+    assert.equal(long.latestStored, ts, 'latestStored ligger utanför cachen');
+    assert.equal(filtered.totals.count, 1, 'varje filter har en egen cachepost');
+  });
+});
+
+describe('inställningar', () => {
+  test('kräver GATEWAY_IP utanför demoläget', async () => {
+    const { code, output } = await run({ DATA_DIR: folder() });
+    assert.notEqual(code, 0);
+    assert.match(output, /GATEWAY_IP/);
+  });
+
+  test('avvisar ogiltig lagringstid och hemposition', async () => {
+    const retention = await run({ DEMO_MODE: '1', RETENTION_DAYS: '0' });
+    assert.notEqual(retention.code, 0);
+    assert.match(retention.output, /RETENTION_DAYS/);
+    const home = await run({ DEMO_MODE: '1', HOME_LAT: '95' });
+    assert.notEqual(home.code, 0);
+    assert.match(home.output, /HOME_LON\/HOME_LAT/);
+  });
+});
