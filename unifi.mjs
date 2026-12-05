@@ -53,16 +53,19 @@ function readCef(line) {
   const fields = Object.fromEntries(pairs.map((pair, i) => [
     pair[1], extension.slice(pair.index + pair[0].length, pairs[i + 1]?.index).trim(),
   ]));
-  const sentence = fields.msg?.match(/^([\da-f:.]+) was (?:blocked from accessing|allowed to access) ([\da-f:.]+)\s+by\s+(.+?)\.?$/i);
+  // Newer releases name the client in the prose and put its address in UNIFIsrcClientIp.
+  const sentence = fields.msg?.match(/^(.+?) was (?:blocked from accessing|allowed to access) (\S+?)\s+by\s+(?:the\s+)?(.+?)\.?$/i);
   const intrusion = fields.msg?.match(/attempt from ([\da-f:.]+) to ([\da-f:.]+) has been detected and blocked/i);
+  const address = (...values) => values.find(value => isIP(value ?? ''));
+  const policy = fields.UNIFIfirewallPolicy ?? fields.UNIFIpolicyName ?? sentence?.[3]?.replace(/\s+Firewall Policy$/i, '');
   return {
-    source: fields.src ?? sentence?.[1] ?? intrusion?.[1],
-    destination: fields.dst ?? sentence?.[2] ?? intrusion?.[2],
+    source: address(fields.src, fields.UNIFIsrcIp, fields.UNIFIsrcClientIp, sentence?.[1], intrusion?.[1]),
+    destination: address(fields.dst, fields.UNIFIdstIp, fields.UNIFIdstClientIp, sentence?.[2], intrusion?.[2]),
     protocol: fields.proto,
     port: port(fields.dpt),
     kind: ips ? 'ips' : 'firewall',
     action: allow ? 'allowed' : 'blocked',
-    label: ips ? fields.UNIFIipsSignature : sentence?.[3],
+    label: ips ? fields.UNIFIipsSignature : policy,
     directionHint: null,
     interface: fields.deviceInboundInterface,
     cef: true,
