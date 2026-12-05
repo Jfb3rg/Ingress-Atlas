@@ -1,7 +1,19 @@
-name: Build and publish Docker image
+name: Build, test and publish Docker image
 
 on:
   push:
+    branches: [main]
+    paths:
+      - .github/workflows/docker.yml
+      - Dockerfile
+      - GEO-DATA.md
+      - .dockerignore
+      - package.json
+      - '*.mjs'
+      - public/**
+      - test/**
+      - unraid/**
+  pull_request:
     branches: [main]
     paths:
       - .github/workflows/docker.yml
@@ -20,8 +32,10 @@ permissions:
   packages: write
 
 concurrency:
-  group: ingress-atlas-image
-  cancel-in-progress: false
+  # Publishing runs share one group and never cancel each other;
+  # pull request runs get one group per PR and cancel older runs.
+  group: ${{ github.event_name == 'pull_request' && format('ingress-atlas-pr-{0}', github.event.pull_request.number) || 'ingress-atlas-image' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   IMAGE: ghcr.io/jfb3rg/ingress-atlas
@@ -74,6 +88,7 @@ jobs:
             | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); require('node:assert/strict').ok(d.latestStored && d.retentionDays === 30);"
 
       - name: Publish image to GHCR
+        if: github.event_name != 'pull_request'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
