@@ -245,6 +245,8 @@ createServer((request, response) => {
   response.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
   if (request.method !== 'GET' || !request.url?.startsWith('/')) return json(response, { error: 'Ej tillåtet' }, 405);
   const url = new URL('http://localhost' + request.url);
+  // Write queued events first so the panel always shows everything received so far.
+  if (url.pathname === '/health' || url.pathname === '/api/overview') store.flush();
   const intake = { received, stored, lastSeen, flowPackets, flowEvents, lastFlow };
   if (url.pathname === '/health') {
     return json(response, {
