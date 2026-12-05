@@ -24,12 +24,13 @@ Om du uppdaterar en redan installerad container, välj **Docker → Ingress-Atla
 
 1. Öppna **Network** på UCG Fiber och klicka på kugghjulet för **Settings**.
    - **Brandväggens trafikloggar** finns under **CyberSecure → Traffic Logging → Activity Logging (Syslog) → SIEM Server**.
-   - Under **Contents → Edit**, välj **Firewall Default Policy** och **Security Detections** när de finns. Kontrollera att **Gateway** är vald om din version visar det som ett eget val. Låt **Netconsole** och **Debug Logs** vara av.
+   - Under **Contents → Edit**, bocka först i **Gateway**. Då går det att välja **Firewall Default Policy**, som annars är grå. Välj den och **Security Detections**. Låt **Netconsole** och **Debug Logs** vara av.
+   - Skapa inte en egen blockregel från **External** till **Internal** för att få loggar. Den stoppar även svaren på din egen trafik. Standardreglerna loggas redan via **Firewall Default Policy**.
    - **Säkerhetshändelser i CEF** kan även skickas från **Control Plane → Integrations → Activity Logging (Syslog) → SIEM Server**. På vissa versioner heter avsnittet **System Logging / SIEM**. [Menyvägar på UCG Fiber](https://docs.securityonion.net/en/3/dev/unifi/#configure-unifi) · [Ubiquitis SIEM-dokumentation](https://help.ui.com/hc/en-us/articles/33349041044119-UniFi-System-Logs-SIEM-Integration)
 2. Ange **Unraids LAN-IP** och syslogporten som UDP. Tryck **Apply Changes**.
 3. För enskilda befintliga blockregler mellan **External** och **Gateway** eller **Internal**, kontrollera att loggning är aktiv där du vill se händelser. Appen visar händelser som UCG exporterar. [Ubiquitis dokumentation om zonbaserad brandvägg](https://help.ui.com/hc/en-us/articles/115003173168-Zone-Based-Firewalls-in-UniFi)
 4. För bredare trafikvisning, aktivera **NetFlow (IPFIX)** på samma **CyberSecure → Traffic Logging**-sida. Ange Unraids LAN-IP och port **2055** som standard. UCG Fiber skickar ett urval av flöden. Syslog används fortsatt för brandväggs- och IPS-händelser. [Ubiquitis dokumentation om trafikloggning](https://help.ui.com/hc/en-us/articles/32201256219799-Traffic-Flows-and-Traffic-Logging-in-UniFi-Network)
-5. Öppna `/health` på webbpanelen. `received` och `stored` gäller syslog. `flowPackets` och `flowEvents` visar mottagna IPFIX-paket respektive sparade flöden sedan appstart.
+5. Öppna `/health` på webbpanelen. `received` och `stored` gäller syslog. `flowPackets` och `flowEvents` visar mottagna IPFIX-paket respektive sparade flöden sedan appstart. Om `received` ökar men `stored` står still, öppna `/debug/syslog`. Där visas de tio senaste syslograderna som appen inte kunde tolka. Sidan sparar inget på disk.
 
 ## Docker Compose
 

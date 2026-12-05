@@ -162,6 +162,8 @@ function example(i, ts) {
 }
 let received = 0;
 let stored = 0;
+// The ten latest syslog lines the parser could not read, kept in memory only, for /debug/syslog.
+const unparsed = [];
 let lastSeen = null;
 let flowPackets = 0;
 let flowEvents = 0;
@@ -181,7 +183,11 @@ if (demo) {
     // Bound accepted work and never retain the original syslog message.
     for (const line of message.toString('utf8', 0, 16384).split(/\r?\n/).slice(0, 16)) {
       const event = parseUniFi(line, options);
-      if (!event) continue;
+      if (!event) {
+        if (line.trim()) unparsed.unshift({ time: lastSeen, line: line.slice(0, 2000) });
+        unparsed.length = Math.min(unparsed.length, 10);
+        continue;
+      }
       save(event, lastSeen, geolocate(event.peer));
       stored++;
     }
@@ -262,6 +268,7 @@ createServer((request, response) => {
       retentionDays: days, latestStored: mostRecent.get().time, ...intake,
     });
   }
+  if (url.pathname === '/debug/syslog') return json(response, { received, stored, unparsed });
   if (url.pathname === '/api/overview') {
     const period = url.searchParams.get('period') ?? '15m';
     const action = url.searchParams.get('action') ?? 'all';
