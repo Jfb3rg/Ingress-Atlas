@@ -12,7 +12,7 @@
 <body>
   <header class="top">
     <div class="top-inner">
-      <div class="brand"><img src="/icon.svg" width="43" height="43" alt=""><div><strong>Ingress Atlas</strong><small>UniFi · UCG Fiber</small></div></div>
+      <div class="brand"><img src="/icon.svg" width="43" height="43" alt=""><div><strong>Ingress Atlas</strong><small>UniFi · UCG Fiber<span id="version" hidden></span></small></div></div>
       <span class="status" id="status" role="status">Ansluter</span>
     </div>
   </header>
@@ -74,6 +74,12 @@
         </table>
       </div>
       <p class="empty" id="no-events" hidden>Inga händelser under den valda perioden.</p>
+      <nav class="pager" id="pager" aria-label="Sidor i senaste händelser" hidden>
+        <button type="button" id="page-first" aria-label="Första sidan">«</button>
+        <button type="button" id="page-prev">‹ Föregående</button>
+        <span id="page-info" class="muted" aria-live="polite"></span>
+        <button type="button" id="page-next">Nästa ›</button>
+      </nav>
     </section>
     <p id="flow-status" class="flow-status muted" hidden></p>
   </main>

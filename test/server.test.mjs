@@ -106,6 +106,7 @@ describe('demoläge (minnesdatabas)', () => {
     assert.equal(body.demo, true);
     assert.equal(body.retentionDays, 30);
     assert.equal(typeof body.latestStored, 'number');
+    assert.equal(body.version, 'dev');
   });
 
   test('/api/overview returnerar händelser, kartpunkter och topplistor', async () => {
@@ -124,7 +125,10 @@ describe('demoläge (minnesdatabas)', () => {
     assert.equal(totals.countries, 7);
     assert.ok(totals.ips > 0 && totals.flows > 0);
 
-    assert.equal(body.events.length, 50);
+    assert.equal(body.events.length, 20);
+    assert.equal(body.page, 1);
+    assert.equal(body.pageSize, 20);
+    assert.ok(body.eventRows >= 245);
     for (let i = 1; i < body.events.length; i++) assert.ok(body.events[i - 1].ts >= body.events[i].ts);
     for (const event of body.events) {
       assert.equal(event.remote, event.peer);
@@ -155,6 +159,20 @@ describe('demoläge (minnesdatabas)', () => {
     assert.equal(body.totals.count, all.totals.count);
   });
 
+  test('senaste händelser delas upp i sidor om 20 rader', async () => {
+    const first = (await server.get('/api/overview?period=24h&page=1')).body;
+    const second = (await server.get('/api/overview?period=24h&page=2')).body;
+    assert.equal(second.page, 2);
+    assert.equal(second.events.length, 20);
+    // Demo mode adds an event every few seconds, which can shift one row between the two requests.
+    const firstIds = new Set(first.events.map(event => event.id));
+    assert.ok(second.events.filter(event => firstIds.has(event.id)).length <= 1);
+    const last = Math.ceil(first.eventRows / 20);
+    const end = (await server.get('/api/overview?period=24h&page=' + last)).body;
+    assert.ok(end.events.length >= 1 && end.events.length <= 20);
+    assert.equal((await server.get('/api/overview?period=24h&page=' + (last + 1))).body.events.length, 0);
+  });
+
   test('kortare perioder innehåller färre händelser', async () => {
     const short = (await server.get('/api/overview?period=15m')).body;
     const long = (await server.get('/api/overview?period=24h')).body;
@@ -168,6 +186,10 @@ describe('demoläge (minnesdatabas)', () => {
       [400, { error: 'Okänd period' }]);
     assert.deepEqual(await server.get('/api/overview?action=dropped').then(r => [r.status, r.body]),
       [400, { error: 'Okänt trafikfilter' }]);
+    for (const page of ['0', '-1', '1.5', 'x', '501']) {
+      assert.deepEqual(await server.get('/api/overview?page=' + page).then(r => [r.status, r.body]),
+        [400, { error: 'Okänd sida' }]);
+    }
     assert.equal((await server.get('/finns-inte')).status, 404);
     const post = await fetch(server.base + '/api/overview', { method: 'POST' });
     assert.equal(post.status, 405);
