@@ -27,6 +27,7 @@ let period = choice('period', buttons.map(button => button.dataset.period), '15m
 let action = choice('action', actionButtons.map(button => button.dataset.action), 'all');
 const actions = { blocked: 'Blockerat', allowed: 'Tillåtet', unknown: 'Ej klassat' };
 const directions = { inbound: 'Inkommande', outbound: 'Utgående' };
+let page = 1;
 let revision = 0;
 let active = false;
 
@@ -340,7 +341,38 @@ function showEvent(event, demo) {
   if (!dialog.open) dialog.showModal();
 }
 
+function renderVersion(version) {
+  const label = get('version');
+  if (!version || label.dataset.version === version) return;
+  label.dataset.version = version;
+  label.textContent = ' · ' + (/^\d/.test(version) ? 'v' + version : version);
+  label.title = 'Version ' + version;
+  label.hidden = false;
+}
+
+function renderPager(data) {
+  const pages = Math.max(1, Math.ceil(data.eventRows / data.pageSize));
+  get('pager').hidden = pages <= 1;
+  get('page-first').disabled = page <= 1;
+  get('page-prev').disabled = page <= 1;
+  get('page-next').disabled = page >= pages;
+  const first = (page - 1) * data.pageSize + 1;
+  const last = first + data.events.length - 1;
+  get('page-info').textContent = 'Sida ' + format.format(page) + ' av ' + format.format(pages) +
+    (data.events.length ? ' · rad ' + format.format(first) + '–' + format.format(last) + ' av ' + format.format(data.eventRows) : '');
+  // New events can shrink the window (old rows age out), so step back if this page went empty.
+  if (page > pages) goToPage(pages);
+}
+
+function goToPage(next) {
+  if (next === page || next < 1) return;
+  page = next;
+  revision++;
+  void refresh();
+}
+
 function render(data) {
+  renderVersion(data.version);
   const status = get('status');
   status.textContent = data.demo ? 'Demoläge' : data.flowPackets ? 'IPFIX mottagen' : data.received ? 'Syslog mottagen' :
     data.latestStored ? 'Sparad historik' : 'Väntar på trafikdata';
@@ -360,12 +392,13 @@ function render(data) {
   for (const [key, rows] of Object.entries(data.rankings)) renderRanking(key, rows);
   get('last-seen').textContent = data.demo ? 'Exempeldata' : data.latestStored
     ? 'Senast sparad ' + stamp.format(data.latestStored) : '';
+  renderPager(data);
   get('no-events').hidden = data.events.length !== 0;
   get('no-events').textContent = data.totals.count ? 'Inga händelser för filtret under den valda perioden.' :
     'Inga rapporterade internetflöden eller brandväggshändelser under den valda perioden.';
   // Preserve focus and the existing rows when a poll returns the same event window.
   const list = get('events');
-  const signature = period + ':' + data.events.map(event => event.id).join(',');
+  const signature = period + ':' + page + ':' + data.events.map(event => event.id).join(',');
   if (list.dataset.events === signature) return;
   list.dataset.events = signature;
   list.replaceChildren(...data.events.map(event => {
@@ -389,7 +422,7 @@ async function refresh() {
   active = true;
   const requested = revision;
   try {
-    const response = await fetch('/api/overview?period=' + period + '&action=' + action, {signal: AbortSignal.timeout(6000)});
+    const response = await fetch('/api/overview?period=' + period + '&action=' + action + '&page=' + page, {signal: AbortSignal.timeout(6000)});
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const data = await response.json();
     if (requested === revision) render(data);
@@ -409,6 +442,7 @@ for (const button of buttons) {
     if (button.dataset.period === period) return;
     period = button.dataset.period;
     remember('period', period);
+    page = 1;
     revision++;
     for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
     void refresh();
@@ -419,11 +453,16 @@ for (const button of actionButtons) {
   button.addEventListener('click', () => {
     action = button.dataset.action;
     remember('action', action);
+    page = 1;
     revision++;
     for (const item of actionButtons) item.setAttribute('aria-pressed', String(item === button));
     void refresh();
   });
 }
+
+get('page-first').addEventListener('click', () => goToPage(1));
+get('page-prev').addEventListener('click', () => goToPage(page - 1));
+get('page-next').addEventListener('click', () => goToPage(page + 1));
 
 void refresh();
 setInterval(refresh, 3000);

@@ -28,7 +28,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 concurrency:
@@ -48,11 +48,33 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          # Full history so the version can count the changes on main.
+          fetch-depth: 0
+
+      - name: Work out the version number
+        id: version
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # Major and minor come from package.json; the last part counts the commits on main.
+          base=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            count=$(git rev-list --count "origin/$GITHUB_BASE_REF")
+            version="$base.$((count + 1))-pr.$PR_NUMBER"
+          else
+            version="$base.$(git rev-list --count HEAD)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version $version"
 
       - name: Build image
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
           docker build \
             --build-arg "BUILD_REVISION=$GITHUB_SHA" \
+            --build-arg "APP_VERSION=$APP_VERSION" \
+            --label "org.opencontainers.image.version=$APP_VERSION" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.licenses=MIT" \
@@ -85,14 +107,31 @@ jobs:
             -e GATEWAY_IP=127.0.0.1 \
             -p 127.0.0.1:18091:8080 "$IMAGE:$GITHUB_SHA"
           curl --retry 10 --retry-all-errors --retry-delay 1 --max-time 2 -fsS http://127.0.0.1:18091/health \
-            | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); require('node:assert/strict').ok(d.latestStored && d.retentionDays === 30);"
+            | node -e "const d = JSON.parse(require('node:fs').readFileSync(0,'utf8')); require('node:assert/strict').ok(d.latestStored && d.retentionDays === 30 && d.version === process.argv[1]);" "${{ steps.version.outputs.version }}"
 
       - name: Publish image to GHCR
         if: github.event_name != 'pull_request'
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "$IMAGE:$GITHUB_SHA"
+          docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:$APP_VERSION"
+          docker push "$IMAGE:$APP_VERSION"
           docker tag "$IMAGE:$GITHUB_SHA" "$IMAGE:latest"
           docker push "$IMAGE:latest"
+
+      - name: Create GitHub release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh release view "v$APP_VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release v$APP_VERSION finns redan"
+            exit 0
+          fi
+          gh release create "v$APP_VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Ingress Atlas $APP_VERSION" --generate-notes \
+            --notes "Docker-image: $IMAGE:$APP_VERSION"

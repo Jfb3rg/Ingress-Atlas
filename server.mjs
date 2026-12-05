@@ -14,6 +14,9 @@ const gateway = env.GATEWAY_IP ?? '';
 const udpPort = Number(env.SYSLOG_PORT ?? 5514);
 const ipfixPort = Number(env.IPFIX_PORT ?? 2055);
 const webPort = Number(env.WEB_PORT ?? 8080);
+const version = env.APP_VERSION || 'dev';
+const pageSize = 20;
+const maxPage = 500;
 const days = Number(env.RETENTION_DAYS ?? 30);
 const flowDetailHours = Number(env.FLOW_DETAIL_HOURS ?? 24);
 const home = [Number(env.HOME_LON ?? 15), Number(env.HOME_LAT ?? 62)];
@@ -52,7 +55,9 @@ const stats = database.prepare([
   "COALESCE(SUM((kind = 'flow') * hits), 0) AS flows",
   'FROM events WHERE ' + scope,
 ].join(' '));
-const latest = database.prepare('SELECT *, ' + remote + ' AS remote FROM events WHERE ' + scope + ' ORDER BY ts DESC, id DESC LIMIT 50');
+const latest = database.prepare('SELECT *, ' + remote + ' AS remote FROM events WHERE ' + scope +
+  ' ORDER BY ts DESC, id DESC LIMIT ' + pageSize + ' OFFSET ?');
+const rows = database.prepare('SELECT COUNT(*) AS rows FROM events WHERE ' + scope);
 const mapped = database.prepare([
   'WITH recent AS (SELECT id, ' + remote + ' AS remote, kind, action, direction FROM events WHERE ' +
   scope + ' ORDER BY ts DESC, id DESC LIMIT 800),',
@@ -214,8 +219,8 @@ const windows = { '15m': 900_000, '1h': 3_600_000, '24h': day, '7d': 7 * day, '1
 const actions = new Set(['all', 'allowed', 'blocked', 'unknown']);
 const overviews = new Map();
 
-function overview(period, action) {
-  const key = period + ':' + action;
+function overview(period, action, page) {
+  const key = period + ':' + action + ':' + page;
   const window = windows[period];
   const now = Date.now();
   const cached = overviews.get(key);
@@ -227,7 +232,10 @@ function overview(period, action) {
   rankings.source = rankings.source.map(row => ({ ...row, network: networkName(row.label) }));
   const value = {
     totals: stats.get(since, 'all', 'all'),
-    events: latest.all(...query).map(enrich),
+    events: latest.all(...query, (page - 1) * pageSize).map(enrich),
+    page,
+    pageSize,
+    eventRows: rows.get(...query).rows,
     points: mapped.all(...query).map(enrich).filter(event => event.lat !== null && event.lon !== null),
     rankings,
   };
@@ -250,18 +258,20 @@ createServer((request, response) => {
   const intake = { received, stored, lastSeen, flowPackets, flowEvents, lastFlow };
   if (url.pathname === '/health') {
     return json(response, {
-      ok: true, revision: env.BUILD_REVISION ?? 'local', demo, geoSource, asnSource,
+      ok: true, version, revision: env.BUILD_REVISION ?? 'local', demo, geoSource, asnSource,
       retentionDays: days, latestStored: mostRecent.get().time, ...intake,
     });
   }
   if (url.pathname === '/api/overview') {
     const period = url.searchParams.get('period') ?? '15m';
     const action = url.searchParams.get('action') ?? 'all';
+    const page = Number(url.searchParams.get('page') ?? 1);
     if (!Object.hasOwn(windows, period)) return json(response, { error: 'Okänd period' }, 400);
     if (!actions.has(action)) return json(response, { error: 'Okänt trafikfilter' }, 400);
+    if (!Number.isInteger(page) || page < 1 || page > maxPage) return json(response, { error: 'Okänd sida' }, 400);
     return json(response, {
-      demo, geo: demo || Boolean(cityDb), geoSource, asnSource, home,
-      latestStored: mostRecent.get().time, retentionDays: days, ...intake, ...overview(period, action),
+      version, demo, geo: demo || Boolean(cityDb), geoSource, asnSource, home,
+      latestStored: mostRecent.get().time, retentionDays: days, ...intake, ...overview(period, action, page),
     });
   }
   const asset = assets.get(url.pathname);

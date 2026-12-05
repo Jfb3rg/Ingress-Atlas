@@ -1,6 +1,6 @@
 # Ingress Atlas
 
-Ingress Atlas visar rapporterad internettrafik från en UniFi Cloud Gateway Fiber på en lokal karta. Du kan välja de senaste 15 minuterna, 1 timme, 24 timmar, 7 dagar, 14 dagar eller 30 dagar och filtrera på blockerad, tillåten och oklassad trafik. Kartans pulser följer trafikens riktning. Klicka på en kartpunkt eller extern IP för att se händelsens detaljer. Webbpanelen kommer ihåg ditt valda tidsintervall och trafikfilter när sidan laddas om.
+Ingress Atlas visar rapporterad internettrafik från en UniFi Cloud Gateway Fiber på en lokal karta. Du kan välja de senaste 15 minuterna, 1 timme, 24 timmar, 7 dagar, 14 dagar eller 30 dagar och filtrera på blockerad, tillåten och oklassad trafik. Kartans pulser följer trafikens riktning. Klicka på en kartpunkt eller extern IP för att se händelsens detaljer. Webbpanelen kommer ihåg ditt valda tidsintervall och trafikfilter när sidan laddas om. **Senaste händelser** visar 20 rader per sida, och versionsnumret står uppe till vänster.
 
 ## Starta på Unraid
 
@@ -14,7 +14,7 @@ curl -fL https://raw.githubusercontent.com/Jfb3rg/Ingress-Atlas/main/unraid/ingr
 1. Öppna **Docker → Add Container** och välj **Ingress-Atlas** under **User Templates**. Ladda om Docker-fliken om mallen inte visas direkt.
 2. Ange **UCG Fibers LAN-IP** i fältet **UCG Fibers LAN-IP**. Klicka på **Apply**. Unraid hämtar den färdiga imagen från GitHub Container Registry.
 3. Öppna webbpanelen via **WebUI** i containerns meny. Standardportarna är **8091/TCP** för webbpanelen, **5514/UDP** för syslog och **2055/UDP** för NetFlow (IPFIX).
-4. Nya ändringar på `main` byggs och publiceras automatiskt till `ghcr.io/jfb3rg/ingress-atlas:latest` när Docker-testen passerar. På Unraid hittar du imagen via **Docker → Check for Updates → Update** för **Ingress-Atlas**.
+4. Nya ändringar på `main` byggs och publiceras automatiskt till `ghcr.io/jfb3rg/ingress-atlas:latest` när Docker-testen passerar. Varje sådan ändring får ett nytt versionsnummer (till exempel `0.1.42`), en egen [release](https://github.com/Jfb3rg/Ingress-Atlas/releases) och en image-tagg med samma nummer. På Unraid hittar du imagen via **Docker → Check for Updates → Update** för **Ingress-Atlas**.
 
 Containern sparar SQLite i Docker-volymen `ingress-atlas-data`, så historiken finns kvar efter en imageuppdatering. Standardlagringen är 30 dagar. Om din befintliga mall har **Lagringstid i dagar** satt till 7, ändra värdet till **30** under **Edit → Advanced View**. Historiken fylls på från de händelser som finns kvar. För att hålla databasen liten skrivs händelser i omgångar en gång per sekund, och IPFIX-flöden som är äldre än 24 timmar slås varje timme ihop till en rad per timme och kombination av adresser, port och status. Antalet flöden räknas fortfarande med, men exakt tid inom timmen sparas inte. Ändra gränsen med **Detaljerade flöden i timmar** (`FLOW_DETAIL_HOURS`). Webbpanelen innehåller IP-adresser och är avsedd för ditt betrodda LAN. Behåll alla tre portarna på LAN-sidan.
 

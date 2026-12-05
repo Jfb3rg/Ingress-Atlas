@@ -9,7 +9,8 @@ RUN node geo-download.mjs
 COPY LICENSE GEO-DATA.md server.mjs store.mjs unifi.mjs ipfix.mjs ./
 COPY public/ ./public/
 ARG BUILD_REVISION=local
-ENV NODE_ENV=production DATA_DIR=/data GEO_DIR=/geo BUILD_REVISION=$BUILD_REVISION
+ARG APP_VERSION=dev
+ENV NODE_ENV=production DATA_DIR=/data GEO_DIR=/geo BUILD_REVISION=$BUILD_REVISION APP_VERSION=$APP_VERSION
 USER node
 EXPOSE 8080/tcp 5514/udp 2055/udp
 CMD ["node", "server.mjs"]
