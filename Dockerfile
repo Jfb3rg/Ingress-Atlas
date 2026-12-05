@@ -6,7 +6,7 @@ RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund \
     && chown node:node /data
 COPY geo-download.mjs ./
 RUN node geo-download.mjs
-COPY LICENSE GEO-DATA.md server.mjs unifi.mjs ipfix.mjs ./
+COPY LICENSE GEO-DATA.md server.mjs store.mjs unifi.mjs ipfix.mjs ./
 COPY public/ ./public/
 ARG BUILD_REVISION=local
 ENV NODE_ENV=production DATA_DIR=/data GEO_DIR=/geo BUILD_REVISION=$BUILD_REVISION

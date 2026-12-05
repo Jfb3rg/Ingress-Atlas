@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { classifyFlow, ipList, parseUniFi } from './unifi.mjs';
 import { ipfixDecoder } from './ipfix.mjs';
+import { openStore } from './store.mjs';
 
 const env = process.env;
 const demo = env.DEMO_MODE === '1';
@@ -15,9 +15,13 @@ const udpPort = Number(env.SYSLOG_PORT ?? 5514);
 const ipfixPort = Number(env.IPFIX_PORT ?? 2055);
 const webPort = Number(env.WEB_PORT ?? 8080);
 const days = Number(env.RETENTION_DAYS ?? 30);
+const flowDetailHours = Number(env.FLOW_DETAIL_HOURS ?? 24);
 const home = [Number(env.HOME_LON ?? 15), Number(env.HOME_LAT ?? 62)];
 if (!demo && isIP(gateway) !== 4) throw new Error('Ange routerns IPv4-adress i GATEWAY_IP.');
 if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error('RETENTION_DAYS måste vara 1–365.');
+if (!Number.isInteger(flowDetailHours) || flowDetailHours < 1 || flowDetailHours > 8760) {
+  throw new Error('FLOW_DETAIL_HOURS måste vara 1–8760.');
+}
 if (!home.every(Number.isFinite) || Math.abs(home[0]) > 180 || Math.abs(home[1]) > 90) {
   throw new Error('HOME_LON/HOME_LAT ligger utanför kartan.');
 }
@@ -37,36 +41,15 @@ const assets = new Map([
 ].map(([url, [name, type]]) => [url, [readFileSync(new URL('./public/' + name, import.meta.url)), type]]));
 
 if (!demo) mkdirSync(data, { recursive: true });
-const database = new DatabaseSync(demo ? ':memory:' : join(data, 'atlas.sqlite'));
-database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=3000;');
-database.exec([
-  'CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL,',
-  'destination TEXT, protocol TEXT, port INTEGER, kind TEXT NOT NULL, label TEXT,',
-  'country TEXT, city TEXT, network TEXT, lon REAL, lat REAL);',
-  'CREATE INDEX IF NOT EXISTS events_ts ON events(ts);',
-].join(' '));
-const columns = new Set(database.prepare('PRAGMA table_info(events)').all().map(row => row.name));
-const migrations = [
-  ['action', "TEXT NOT NULL DEFAULT 'blocked'"],
-  ['direction', "TEXT NOT NULL DEFAULT 'inbound'"],
-  ['peer', 'TEXT'],
-];
-const pending = migrations.filter(([column]) => !columns.has(column));
-if (pending.length) {
-  database.exec('BEGIN IMMEDIATE; ' + pending.map(([column, definition]) =>
-    'ALTER TABLE events ADD COLUMN ' + column + ' ' + definition + ';').join(' ') + ' COMMIT;');
-}
-const insert = database.prepare([
-  'INSERT INTO events (ts, source, destination, protocol, port, kind, label, country, city, network, lon, lat, action, direction, peer)',
-  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-].join(' '));
+const store = openStore(demo ? ':memory:' : join(data, 'atlas.sqlite'), { retentionDays: days, flowDetailHours });
+const { database } = store;
 const scope = "ts >= ? AND (? = 'all' OR action = ?)";
 const remote = 'COALESCE(peer, source)';
 const stats = database.prepare([
-  'SELECT COUNT(*) AS count, COUNT(DISTINCT ' + remote + ') AS sources, COUNT(DISTINCT country) AS countries,',
-  "COALESCE(SUM(action = 'blocked'), 0) AS blocked, COALESCE(SUM(action = 'allowed'), 0) AS allowed,",
-  "COALESCE(SUM(action = 'unknown'), 0) AS unknown, COALESCE(SUM(kind = 'ips'), 0) AS ips,",
-  "COALESCE(SUM(kind = 'flow'), 0) AS flows",
+  'SELECT COALESCE(SUM(hits), 0) AS count, COUNT(DISTINCT ' + remote + ') AS sources, COUNT(DISTINCT country) AS countries,',
+  "COALESCE(SUM((action = 'blocked') * hits), 0) AS blocked, COALESCE(SUM((action = 'allowed') * hits), 0) AS allowed,",
+  "COALESCE(SUM((action = 'unknown') * hits), 0) AS unknown, COALESCE(SUM((kind = 'ips') * hits), 0) AS ips,",
+  "COALESCE(SUM((kind = 'flow') * hits), 0) AS flows",
   'FROM events WHERE ' + scope,
 ].join(' '));
 const latest = database.prepare('SELECT *, ' + remote + ' AS remote FROM events WHERE ' + scope + ' ORDER BY ts DESC, id DESC LIMIT 50');
@@ -80,15 +63,24 @@ const mapped = database.prepare([
 const mostRecent = database.prepare('SELECT MAX(ts) AS time FROM events');
 const ranking = Object.fromEntries(Object.entries({country: 'country', port: 'port', source: remote}).map(([id, field]) => [
   id,
-  database.prepare('SELECT ' + field + ' AS label, count(*) AS count FROM events WHERE ' + scope + ' AND ' +
+  database.prepare('SELECT ' + field + ' AS label, SUM(hits) AS count FROM events WHERE ' + scope + ' AND ' +
     field + ' IS NOT NULL GROUP BY ' + field + ' ORDER BY count DESC, label LIMIT 6'),
 ]));
-const removeOld = database.prepare('DELETE FROM events WHERE ts < ?');
-function retain() {
-  removeOld.run(Date.now() - days * 86_400_000);
+function compact() {
+  try {
+    store.compact();
+  } catch (error) {
+    console.error('SQLite-underhåll:', error.message);
+  }
 }
-retain();
-setInterval(retain, 3_600_000).unref();
+compact();
+setInterval(compact, 3_600_000).unref();
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.once(signal, () => {
+    store.close();
+    process.exit(0);
+  });
+}
 
 const geoDir = env.GEO_DIR ?? data;
 let cityDb;
@@ -115,11 +107,7 @@ async function loadGeo() {
 }
 if (!demo) await loadGeo();
 
-function save(event, ts, geo = {}) {
-  insert.run(ts, event.source, event.destination, event.protocol, event.port, event.kind, event.label,
-    geo.country ?? null, geo.city ?? null, geo.network ?? null, geo.lon ?? null, geo.lat ?? null,
-    event.action, event.direction, event.peer);
-}
+const save = store.save;
 function geolocate(source) {
   const city = cityDb?.get(source);
   const country = city?.country;
@@ -177,6 +165,7 @@ if (demo) {
   const now = Date.now();
   for (let i = 0; i < 245; i++) example(i, now - (i < 45 ? i * 18_000 : 810_000 + (i - 45) * 405_000));
   let i = 245;
+  store.flush();
   setInterval(() => example(i++, Date.now()), 8500).unref();
 } else {
   const udp = createSocket('udp4');
