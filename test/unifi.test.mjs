@@ -32,6 +32,22 @@ test('parses a CEF firewall message from newer releases with the client address 
   assert.equal(result.direction, 'inbound');
   assert.equal(result.label, 'Allow HTTPS');
 });
+test('parses an IDS alert from UniFi Network 11 that let the traffic through', () => {
+  const line = 'Dec 06 00:40:48 Forsberg CEF:0|Ubiquiti|UniFi Network|11.0.104|200|Threat Detected|7|' +
+    'UNIFIcategory=Security UNIFIhost=Forsberg proto=TCP spt=38496 dpt=80 act=allowed app=HTTP UNIFIrisk=medium ' +
+    'UNIFIpolicyName=Scanning Activity UNIFIpolicyType=IDS/IPS UNIFIdirection=incoming deviceOutboundInterface=Lab-Server ' +
+    'UNIFIdeviceModel=UCG-Fiber UNIFIdeviceIp=192.168.1.1 src=85.217.140.40 dst=192.168.50.9 UNIFIsrcRegion=FR ' +
+    'UNIFIdstZone=Internal UNIFIflowStartTime=Dec 6, 2026 at 12:40:46.932 AM ' +
+    'UNIFIipsSignature=ET SCAN Suspicious User-Agent Containing Web Scan/er Likely Web Scanner UNIFIipsSignatureId=2010088 ' +
+    'UNIFIutcTime=2026-12-05T23:40:48.465Z msg=A network intrusion attempt from 85.217.140.40 to 192.168.50.9 has been detected.';
+  assert.deepEqual(parseUniFi(line, options), {
+    source: '85.217.140.40', destination: '192.168.50.9', peer: '85.217.140.40', direction: 'inbound',
+    action: 'allowed', kind: 'ips', protocol: 'TCP', port: 80,
+    label: 'ET SCAN Suspicious User-Agent Containing Web Scan/er Likely Web Scanner',
+  });
+  assert.equal(parseUniFi(line.replace('|Threat Detected|', '|Threat Detected and Blocked|').replace('act=allowed', 'act=blocked'),
+    options).action, 'blocked');
+});
 test('parses a blocked CEF IPS event and a configured public IPv6 destination', () => {
   const result = parseUniFi(
     'CEF:0|Ubiquiti|UniFi Network|10|201|Threat Detected and Blocked|7|' +

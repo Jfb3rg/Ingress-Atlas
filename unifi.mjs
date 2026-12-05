@@ -45,14 +45,17 @@ function readCef(line) {
   const header = line.match(/CEF:\d+\|Ubiquiti\|UniFi Network(?: Application)?\|(?:\\.|[^|\\])*\|(?:\\.|[^|\\])*\|([^|]+)\|\d+\|(.*)$/i);
   if (!header) return null;
   const [, name, extension] = header;
-  const ips = /^Threat Detected and Blocked$/i.test(name);
-  const allow = /^Allowed by Firewall$/i.test(name);
-  if (!ips && !allow && !/^Blocked by Firewall$/i.test(name)) return null;
+  // IPS events are "Threat Detected" (IDS, traffic let through) or "Threat Detected and Blocked".
+  const ips = /^Threat Detected(?: and Blocked)?$/i.test(name);
+  if (!ips && !/^(?:Allowed|Blocked) by Firewall$/i.test(name)) return null;
 
   const pairs = [...extension.matchAll(/(?:^| )([A-Za-z][A-Za-z0-9_.]*)=/g)];
   const fields = Object.fromEntries(pairs.map((pair, i) => [
     pair[1], extension.slice(pair.index + pair[0].length, pairs[i + 1]?.index).trim(),
   ]));
+  const act = fields.act?.match(/^(allow|accept|pass|block|drop|deny|reject)/i)?.[1];
+  const allow = act ? /^(allow|accept|pass)/i.test(act) :
+    /^Allowed by Firewall$/i.test(name) || /^Threat Detected$/i.test(name);
   // Newer releases name the client in the prose and put its address in UNIFIsrcClientIp.
   const sentence = fields.msg?.match(/^(.+?) was (?:blocked from accessing|allowed to access) (\S+?)\s+by\s+(?:the\s+)?(.+?)\.?$/i);
   const intrusion = fields.msg?.match(/attempt from ([\da-f:.]+) to ([\da-f:.]+) has been detected and blocked/i);
@@ -66,7 +69,8 @@ function readCef(line) {
     kind: ips ? 'ips' : 'firewall',
     action: allow ? 'allowed' : 'blocked',
     label: ips ? fields.UNIFIipsSignature : policy,
-    directionHint: null,
+    directionHint: /^incoming$/i.test(fields.UNIFIdirection ?? '') ? 'inbound' :
+      /^outgoing$/i.test(fields.UNIFIdirection ?? '') ? 'outbound' : null,
     interface: fields.deviceInboundInterface,
     cef: true,
   };

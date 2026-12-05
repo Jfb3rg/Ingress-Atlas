@@ -412,7 +412,7 @@ function render(data) {
     const time = period.endsWith('d') ? stamp.format(event.ts) : clock.format(event.ts);
     row.append(element('td', time), cell, element('td', place(event)),
       element('td', event.port ?? '—'), element('td', directions[event.direction]),
-      element('td', event.kind === 'ips' ? 'IPS-blockerat' : actions[event.action], 'kind ' + event.kind + ' ' + event.action));
+      element('td', event.kind === 'ips' ? (event.action === 'allowed' ? 'IPS-larm' : 'IPS-blockerat') : actions[event.action], 'kind ' + event.kind + ' ' + event.action));
     return row;
   }));
 }
