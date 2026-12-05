@@ -207,7 +207,7 @@ describe('databas på disk', () => {
     await server.stop();
 
     const database = new DatabaseSync(file);
-    assert.deepEqual(columns(database).slice(-3), ['action', 'direction', 'peer']);
+    assert.deepEqual(columns(database).slice(-4), ['action', 'direction', 'peer', 'hits']);
     database.close();
 
     server = await realServer(dir);
@@ -223,7 +223,7 @@ describe('databas på disk', () => {
     await server.stop();
     const database = new DatabaseSync(join(dir, 'ny', 'atlas.sqlite'));
     assert.deepEqual(columns(database), ['id', 'ts', 'source', 'destination', 'protocol', 'port', 'kind', 'label',
-      'country', 'city', 'network', 'lon', 'lat', 'action', 'direction', 'peer']);
+      'country', 'city', 'network', 'lon', 'lat', 'action', 'direction', 'peer', 'hits']);
     database.close();
   });
 

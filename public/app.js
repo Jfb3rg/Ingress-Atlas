@@ -315,7 +315,9 @@ function showEvent(event, demo) {
   get('marker-choices').hidden = true;
   get('detail-items').hidden = false;
   const items = Object.entries({
-    'Tid': new Date(event.ts).toLocaleString('sv-SE'),
+    'Tid': event.hits > 1 ? 'Timmen från ' + new Date(event.ts).toLocaleString('sv-SE') :
+      new Date(event.ts).toLocaleString('sv-SE'),
+    'Antal flöden': event.hits > 1 ? format.format(event.hits) : null,
     'Källa': event.source,
     'Destination': event.destination,
     'Geolokalisering': place(event),
@@ -327,7 +329,7 @@ function showEvent(event, demo) {
     'Status': actions[event.action],
     'Källa för händelsen': event.kind === 'flow' ? 'IPFIX (urval)' : event.kind === 'ips' ? 'IPS' : 'Brandvägg',
     'Regel/signatur': event.label,
-  });
+  }).filter(([label, value]) => label !== 'Antal flöden' || value !== null);
   get('detail-items').replaceChildren(...items.flatMap(([label, value]) => [
     element('dt', label), element('dd', value ?? '—'),
   ]));

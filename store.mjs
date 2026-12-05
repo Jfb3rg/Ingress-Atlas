@@ -1,0 +1,89 @@
+import { DatabaseSync } from 'node:sqlite';
+
+const hour = 3_600_000;
+const columns = 'ts, source, destination, protocol, port, kind, label, country, city, network, lon, lat, action, direction, peer';
+// Rows that differ only in receive time within the same hour are merged into one row with a hit count.
+const flowKey = 'source, destination, protocol, port, label, action, direction, peer';
+
+export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batchSize = 500, flushMs = 1000 } = {}) {
+  const database = new DatabaseSync(path);
+  database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=3000;');
+  database.exec([
+    'CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL,',
+    'destination TEXT, protocol TEXT, port INTEGER, kind TEXT NOT NULL, label TEXT,',
+    'country TEXT, city TEXT, network TEXT, lon REAL, lat REAL);',
+    'CREATE INDEX IF NOT EXISTS events_ts ON events(ts);',
+  ].join(' '));
+  const existing = new Set(database.prepare('PRAGMA table_info(events)').all().map(row => row.name));
+  const migrations = [
+    ['action', "TEXT NOT NULL DEFAULT 'blocked'"],
+    ['direction', "TEXT NOT NULL DEFAULT 'inbound'"],
+    ['peer', 'TEXT'],
+    ['hits', 'INTEGER NOT NULL DEFAULT 1'],
+  ];
+  const pending = migrations.filter(([column]) => !existing.has(column));
+  if (pending.length) {
+    database.exec('BEGIN IMMEDIATE; ' + pending.map(([column, definition]) =>
+      'ALTER TABLE events ADD COLUMN ' + column + ' ' + definition + ';').join(' ') + ' COMMIT;');
+  }
+
+  const insert = database.prepare('INSERT INTO events (' + columns + ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const removeOld = database.prepare('DELETE FROM events WHERE ts < ?');
+  // Hourly rows sit exactly on the hour. A raw flow received at that exact millisecond simply stays as it is.
+  const detailed = "kind = 'flow' AND ts < ? AND ts % " + hour + ' != 0';
+  const rollUp = database.prepare([
+    'INSERT INTO events (' + columns + ', hits)',
+    'SELECT (ts / ' + hour + ') * ' + hour + ', source, destination, protocol, port, kind, label,',
+    'MAX(country), MAX(city), MAX(network), MAX(lon), MAX(lat), action, direction, peer, SUM(hits)',
+    'FROM events WHERE ' + detailed,
+    'GROUP BY ts / ' + hour + ', ' + flowKey,
+  ].join(' '));
+  const removeDetailed = database.prepare('DELETE FROM events WHERE ' + detailed);
+
+  const queue = [];
+  let timer = null;
+  function flush() {
+    clearTimeout(timer);
+    timer = null;
+    if (!queue.length) return 0;
+    const rows = queue.splice(0);
+    database.exec('BEGIN');
+    try {
+      for (const row of rows) insert.run(...row);
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      console.error('SQLite:', error.message);
+      return 0;
+    }
+    return rows.length;
+  }
+  function save(event, ts, geo = {}) {
+    queue.push([ts, event.source, event.destination ?? null, event.protocol ?? null, event.port ?? null,
+      event.kind, event.label ?? null, geo.country ?? null, geo.city ?? null, geo.network ?? null,
+      geo.lon ?? null, geo.lat ?? null, event.action, event.direction, event.peer ?? null]);
+    if (queue.length >= batchSize) flush();
+    else timer ??= setTimeout(flush, flushMs).unref();
+  }
+  // Deletes expired history and folds flows older than flowDetailHours into hourly rows.
+  function compact(now = Date.now()) {
+    flush();
+    const cutoff = Math.floor((now - flowDetailHours * hour) / hour) * hour;
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const removed = Number(removeOld.run(now - retentionDays * 86_400_000).changes);
+      rollUp.run(cutoff);
+      const folded = Number(removeDetailed.run(cutoff).changes);
+      database.exec('COMMIT');
+      return { removed, folded };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  function close() {
+    flush();
+    database.close();
+  }
+  return { database, save, flush, compact, close };
+}
