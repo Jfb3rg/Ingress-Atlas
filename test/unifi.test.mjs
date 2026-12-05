@@ -15,6 +15,23 @@ test('parses a CEF firewall message with the addresses in the prose', () => {
     protocol: null, label: 'Default Policy',
   });
 });
+test('parses a CEF firewall message from newer releases with the client address in its own field', () => {
+  const line = 'CEF:0|Ubiquiti|UniFi Network|10.6.106|203|Blocked by Firewall|4|UNIFIcategory=Security ' +
+    'UNIFIhost=UCG Fiber dst=8.8.8.8 UNIFIsrcClientAlias=Laptop UNIFIsrcClientIp=192.168.1.23 ' +
+    'UNIFIfirewallPolicy=Block DNS UNIFIutcTime=2026-12-05T07:37:12.750Z ' +
+    'msg=Laptop was blocked from accessing 8.8.8.8 by the Block DNS Firewall Policy.';
+  assert.deepEqual(parseUniFi(line, options), {
+    source: '192.168.1.23', destination: '8.8.8.8', kind: 'firewall', port: null,
+    peer: '8.8.8.8', direction: 'outbound', action: 'blocked', protocol: null, label: 'Block DNS',
+  });
+  const allowed = 'CEF:0|Ubiquiti|UniFi Network|10.6.106|204|Allowed by Firewall|1|UNIFIcategory=Security ' +
+    'src=1.1.1.1 dpt=443 msg=1.1.1.1 was allowed to access 192.168.1.5 by the Allow HTTPS Firewall Policy.';
+  const result = parseUniFi(allowed, options);
+  assert.equal(result.action, 'allowed');
+  assert.equal(result.destination, '192.168.1.5');
+  assert.equal(result.direction, 'inbound');
+  assert.equal(result.label, 'Allow HTTPS');
+});
 test('parses a blocked CEF IPS event and a configured public IPv6 destination', () => {
   const result = parseUniFi(
     'CEF:0|Ubiquiti|UniFi Network|10|201|Threat Detected and Blocked|7|' +
