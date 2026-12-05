@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createSocket } from 'node:dgram';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -205,6 +206,25 @@ describe('demoläge (minnesdatabas)', () => {
 });
 
 describe('databas på disk', () => {
+  test('/debug/syslog visar de senaste raderna som inte kunde tolkas', async () => {
+    const probe = createSocket('udp4');
+    await new Promise(resolve => probe.bind(0, '127.0.0.1', resolve));
+    const syslogPort = probe.address().port;
+    await new Promise(resolve => probe.close(resolve));
+    const server = await realServer(folder(), { SYSLOG_PORT: String(syslogPort) });
+    const sender = createSocket('udp4');
+    await new Promise(resolve => sender.send('ucg okänd rad 1\nucg okänd rad 2', syslogPort, '127.0.0.1', resolve));
+    sender.close();
+    let body;
+    for (let i = 0; i < 50 && !body?.received; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      ({ body } = await server.get('/debug/syslog'));
+    }
+    assert.equal(body.received, 1);
+    assert.equal(body.stored, 0);
+    assert.deepEqual(body.unparsed.map(entry => entry.line), ['ucg okänd rad 2', 'ucg okänd rad 1']);
+    await server.stop();
+  });
   test('migrerar en äldre tabell och kan startas igen', async () => {
     const dir = folder();
     const file = join(dir, 'atlas.sqlite');
