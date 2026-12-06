@@ -1,6 +1,6 @@
 # Ingress Atlas
 
-Ingress Atlas visar rapporterad internettrafik från en UniFi Cloud Gateway Fiber på en lokal karta. Du kan välja de senaste 15 minuterna, 1 timme, 24 timmar, 7 dagar, 14 dagar eller 30 dagar och filtrera på blockerad trafik, tillåten trafik och trafikflöden. Kartans pulser följer trafikens riktning. Klicka på en kartpunkt eller extern IP för att se händelsens detaljer. Webbpanelen kommer ihåg ditt valda tidsintervall och trafikfilter när sidan laddas om. **Senaste händelser** visar 20 rader per sida, och versionsnumret står uppe till vänster.
+Ingress Atlas visar rapporterad internettrafik från en UniFi Cloud Gateway Fiber på en lokal karta. Du kan välja de senaste 15 minuterna, 1 timme, 24 timmar, 7 dagar, 14 dagar eller 30 dagar och filtrera på blockerad trafik och trafikflöden. Kartans pulser följer trafikens riktning. Klicka på en kartpunkt eller extern IP för att se händelsens detaljer. Webbpanelen kommer ihåg ditt valda tidsintervall och trafikfilter när sidan laddas om. **Senaste händelser** visar 20 rader per sida, och versionsnumret står uppe till vänster.
 
 ## Starta på Unraid
 
@@ -34,7 +34,7 @@ Om du uppdaterar en redan installerad container, välj **Docker → Ingress-Atla
 
 ## Hämta blockeringar direkt från UniFi (rekommenderas)
 
-Syslog och NetFlow från UCG Fiber säger sällan om trafik blockerades. UniFi själv vet det och visar det under **Insights → Flows**. Med en API-nyckel hämtar appen de blockerade flödena därifrån varje minut och visar dem som **Blockerat**, med antal träffar och regelnamn eller IPS-signatur. Vid start hämtas upp till sju dagar bakåt, och samma flöde räknas aldrig två gånger, inte heller efter en omstart.
+Syslog och NetFlow från UCG Fiber säger sällan om trafik blockerades. UniFi själv vet det och visar det under **Insights → Flows**. Med en API-nyckel hämtar appen de blockerade flödena därifrån varje minut och visar dem som **Blockerat**, med antal träffar och regelnamn eller IPS-signatur. Efter start hämtas historiken bakåt i hela sparperioden (`RETENTION_DAYS`, standard 30 dagar). Den hämtas en bit i taget, ett dygn per hämtning med de nyaste först (30 dagar tar alltså ungefär en halvtimme), så att gatewayen inte belastas. Hur långt bakåt det faktiskt finns data beror på hur länge UniFi själv sparar sina flöden. Samma flöde räknas aldrig två gånger, inte heller efter en omstart.
 
 1. Öppna **Network** på UCG Fiber, klicka på kugghjulet för **Settings** och gå till **Control Plane → Integrations**.
 2. Klicka **Create API Key**, ge den ett namn som *Ingress Atlas* och kopiera nyckeln. Den visas bara en gång.
@@ -95,7 +95,7 @@ Om du vill använda **GeoLite2 City** i stället, lägg `GeoLite2-City.mmdb` i m
 
 ## Enheter hemma
 
-Panelen **Enheter hemma** visar vilka länder varje enhet i hemmet har trafik med, och hur mycket av den som blockerades. Namnen hämtas i första hand ur UniFi-loggen (klientens alias eller namnet i meddelandet) och sparas, så att de finns kvar även för IPFIX-flöden från samma IP-adress. Saknas ett namn visas IP-adressen.
+Panelen **Enheter hemma** visar vilka länder varje enhet i hemmet har trafik med, och hur mycket av den som blockerades. Med `UNIFI_API_KEY` hämtas namnen automatiskt från UniFis klientlista var tionde minut, samma namn som du ser under **Client Devices** i UniFi. Annars tas de ur UniFi-loggen (klientens alias eller namnet i meddelandet). Namnen sparas, så att de finns kvar även för IPFIX-flöden från samma IP-adress. Saknas ett namn visas IP-adressen.
 
 Du kan själv namnge enheter, och dina namn går före UniFis:
 
@@ -104,7 +104,7 @@ Du kan själv namnge enheter, och dina namn går före UniFis:
 
 ## Vilka loggar som visas
 
-**All trafik** visar de inkommande och utgående internetflöden och brandväggshändelser som UCG exporterar och appen kan tolka. **Blockerat** och **Tillåtet** kräver ett beslut i exporten. NetFlow (IPFIX) säger inte om trafiken släpptes igenom, så de flödena visas som **Trafikflöde**. Flöden enbart mellan interna adresser hoppas över. Riktningen härleds från adresserna, WAN-regeln och vid behov `WAN_INTERFACES` eller `WAN_DESTINATIONS`. För routade publika nät kan du lägga in din WAN-adress eller ditt IPv6-prefix i `WAN_DESTINATIONS`.
+**All trafik** visar de inkommande och utgående internetflöden och brandväggshändelser som UCG exporterar och appen kan tolka. **Blockerat** kräver ett beslut i exporten eller från UniFi API. NetFlow (IPFIX) säger inte om trafiken släpptes igenom, så de flödena visas som **Trafikflöde**. Flöden enbart mellan interna adresser hoppas över. Riktningen härleds från adresserna, WAN-regeln och vid behov `WAN_INTERFACES` eller `WAN_DESTINATIONS`. För routade publika nät kan du lägga in din WAN-adress eller ditt IPv6-prefix i `WAN_DESTINATIONS`.
 
 Blockeringarna omfattar händelser som gatewayen skickar med loggningen aktiverad, och blockerade flöden från UniFi när `UNIFI_API_KEY` är satt. Detaljer som destinationsport och IPS-signatur visas när loggen innehåller dem. Tabellen använder appens mottagningstid.
 

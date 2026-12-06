@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { classifyFlow, ipList, parseUniFi } from './unifi.mjs';
 import { ipfixDecoder } from './ipfix.mjs';
 import { openStore } from './store.mjs';
-import { seenTable, unifiPoller } from './unifi-api.mjs';
+import { seenTable, unifiClients, unifiPoller } from './unifi-api.mjs';
 import { createToplists } from './toplists.mjs';
 import { openDevices } from './devices.mjs';
 import { createNotifier, safeNotifyConfig } from './notify.mjs';
@@ -255,13 +255,18 @@ if (demo) {
 
 // Blocked traffic straight from the UniFi Network application, when an API key is configured.
 let unifiApi = null;
+let unifiNames = null;
 if (!demo && unifiKey) {
-  unifiApi = unifiPoller({
+  const connection = {
     url: env.UNIFI_URL?.trim() || 'https://' + gateway,
     apiKey: unifiKey,
     site: env.UNIFI_SITE?.trim() || 'default',
     verifyTls: env.UNIFI_VERIFY_TLS === '1',
-    backfillMs: Math.min(days, 7) * 86_400_000,
+  };
+  unifiApi = unifiPoller({
+    ...connection,
+    backfillMs: days * 86_400_000,
+    pauseMs: 250,
     seen: seenTable(database, days),
     onEvent(raw, ts, hits) {
       const event = classifyFlow(raw, options);
@@ -276,11 +281,23 @@ if (!demo && unifiKey) {
   pollUniFi();
   setInterval(pollUniFi, unifiSeconds * 1000).unref();
   console.log('UniFi API var ' + unifiSeconds + ' s');
+
+  // Device names from UniFi's client list, so local addresses get names without a devices.txt.
+  unifiNames = unifiClients({
+    ...connection,
+    onName: (ip, name, now) => devices.remember(ip, name, now, { source: 'unifi' }),
+  });
+  const pollNames = () => unifiNames.poll().then(status => {
+    if (status.lastError) console.error('UniFi klientnamn:', status.lastError);
+  });
+  pollNames();
+  setInterval(pollNames, 10 * 60_000).unref();
 }
 function unifiStatus() {
   if (!unifiApi) return { enabled: false };
   const { sample, skippedSample, ...status } = unifiApi.status;
-  return status;
+  const { sample: clientSample, ...clients } = unifiNames.status;
+  return { ...status, clients };
 }
 const day = 86_400_000;
 const windows = { '15m': 900_000, '1h': 3_600_000, '24h': day, '7d': 7 * day, '14d': 14 * day, '30d': 30 * day };
@@ -356,6 +373,7 @@ createServer((request, response) => {
   // One raw row from the controller shows which fields this UniFi release sends.
   if (url.pathname === '/debug/unifi') return json(response, {
     ...unifiStatus(), sample: unifiApi?.status.sample ?? null, skippedSample: unifiApi?.status.skippedSample ?? null,
+    clientSample: unifiNames?.status.sample ?? null,
   });
   if (url.pathname === '/api/overview') {
     const period = url.searchParams.get('period') ?? '15m';

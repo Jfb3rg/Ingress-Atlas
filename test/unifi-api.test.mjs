@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { readFlowRow, unifiPoller } from '../unifi-api.mjs';
+import { readFlowRow, unifiClients, unifiPoller } from '../unifi-api.mjs';
 
 const row = (id, count, extra = {}) => ({
   id, time: 1_765_000_000_000, action: 'blocked', direction: 'incoming', protocol: 'TCP', count, risk: 'high',
@@ -121,4 +121,87 @@ test('labels IPS rows with the signature', () => {
   }));
   assert.equal(flow.event.kind, 'ips');
   assert.equal(flow.event.label, 'ET CINS Active Threat Intelligence Poor Reputation IP group 254');
+});
+
+test('fetches the whole backfill window newest first, a few chunks per poll', async () => {
+  const hour = 3_600_000;
+  const now = 1_765_000_000_000;
+  const windows = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', chunk => body += chunk);
+    request.on('end', () => {
+      const { timestampFrom, timestampTo } = JSON.parse(body);
+      windows.push([timestampFrom, timestampTo]);
+      const old = timestampFrom <= now - 29.5 * 24 * hour && timestampTo >= now - 29.5 * 24 * hour;
+      response.end(JSON.stringify({ data: old ? [row('old', 2, { time: now - 29.5 * 24 * hour })] : [] }));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const saved = [];
+  const poller = unifiPoller({
+    url: 'http://127.0.0.1:' + server.address().port, apiKey: 'k', backfillMs: 30 * 24 * hour,
+    chunkMs: 6 * hour, backfillChunks: 4, onEvent: (event, time, hits) => saved.push({ time, hits }) > 0,
+  });
+  try {
+    let status = await poller.poll(now);
+    // The newest six hours, then four older chunks.
+    assert.equal(windows.length, 5);
+    assert.deepEqual(windows[0], [now - 6 * hour, now]);
+    assert.deepEqual(windows[1], [now - 12 * hour, now - 6 * hour]);
+    assert.equal(status.backfill.done, false);
+    for (let minute = 1; minute < 40 && !status.backfill.done; minute++) status = await poller.poll(now + minute * 60_000);
+    assert.equal(status.backfill.done, true);
+    assert.equal(status.backfill.target, now - 30 * 24 * hour);
+    assert.deepEqual(saved, [{ time: now - 29.5 * 24 * hour, hits: 2 }]);
+    // Every hour of the 30 days was asked for exactly once by the backfill.
+    const history = windows.filter(([from, to]) => to <= now).sort((a, b) => a[0] - b[0]);
+    assert.equal(history[0][0], now - 30 * 24 * hour);
+    for (let i = 1; i < history.length; i++) assert.equal(history[i][0], history[i - 1][1]);
+    const before = windows.length;
+    await poller.poll(now + 3_600_000);
+    assert.equal(windows.length, before + 1);
+  } finally {
+    server.close();
+  }
+});
+
+test('reads client names from every UniFi client list that answers', async () => {
+  const server = createServer((request, response) => {
+    const send = value => response.end(JSON.stringify(value));
+    if (request.url === '/proxy/network/integration/v1/sites') {
+      return send({ data: [{ id: 'abc', internalReference: 'default', name: 'Default' }], totalCount: 1 });
+    }
+    if (request.url.startsWith('/proxy/network/integration/v1/sites/abc/clients')) {
+      return send({ offset: 0, limit: 200, count: 2, totalCount: 2, data: [
+        { type: 'WIRED', name: 'NAS', ipAddress: '192.168.1.9', macAddress: 'aa' },
+        { type: 'WIRELESS', name: 'Johans telefon', ipAddress: '192.168.1.31', macAddress: 'bb' },
+      ] });
+    }
+    if (request.url === '/proxy/network/api/s/default/rest/user') {
+      return send({ meta: { rc: 'ok' }, data: [
+        { mac: 'cc', name: 'Skrivare', last_ip: '192.168.1.50' },
+        { mac: 'bb', hostname: 'android-123', last_ip: '192.168.1.31' },
+        { mac: 'dd', hostname: 'Gammal', last_ip: '192.168.1.9' },
+      ] });
+    }
+    response.statusCode = 404;
+    response.end('{}');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const names = new Map();
+  const clients = unifiClients({
+    url: 'http://127.0.0.1:' + server.address().port, apiKey: 'k', onName: (ip, name) => names.set(ip, name),
+  });
+  try {
+    const status = await clients.poll();
+    assert.equal(status.lastError, null);
+    assert.equal(status.sources.active.ok, false);
+    assert.equal(status.sources.integration.named, 2);
+    assert.deepEqual(Object.fromEntries(names), {
+      '192.168.1.9': 'NAS', '192.168.1.31': 'Johans telefon', '192.168.1.50': 'Skrivare',
+    });
+  } finally {
+    server.close();
+  }
 });

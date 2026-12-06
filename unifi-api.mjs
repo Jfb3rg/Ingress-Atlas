@@ -6,20 +6,23 @@ import { publicIP } from './unifi.mjs';
 // Syslog and NetFlow from a UCG rarely say whether a connection was blocked, but the controller keeps that record.
 const blockedAction = /^(block|drop|deny|reject)/i;
 
-function post(url, body, { apiKey, verifyTls, timeoutMs }) {
-  const payload = JSON.stringify(body);
+function post(url, body, options) {
+  return call('POST', url, body, options);
+}
+
+function call(method, url, body, { apiKey, verifyTls, timeoutMs }) {
+  const payload = body === undefined ? '' : JSON.stringify(body);
   const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
   return new Promise((resolve, reject) => {
     const req = send(url, {
-      method: 'POST',
+      method,
       // The gateway serves a self-signed certificate unless the owner has installed one.
       rejectUnauthorized: verifyTls,
       timeout: timeoutMs,
       headers: {
         'X-API-KEY': apiKey,
-        'Content-Type': 'application/json',
         Accept: 'application/json',
-        'Content-Length': Buffer.byteLength(payload),
+        ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
       },
     }, response => {
       const chunks = [];
@@ -34,6 +37,7 @@ function post(url, body, { apiKey, verifyTls, timeoutMs }) {
         if (response.statusCode === 401 || response.statusCode === 403) {
           return reject(new Error('UniFi nekade API-nyckeln (HTTP ' + response.statusCode + ')'));
         }
+        if (response.statusCode === 404) return reject(new Error('UniFi har inte adressen ' + url.pathname + ' (HTTP 404)'));
         if (response.statusCode < 200 || response.statusCode >= 300) {
           return reject(new Error('UniFi svarade HTTP ' + response.statusCode));
         }
@@ -46,7 +50,7 @@ function post(url, body, { apiKey, verifyTls, timeoutMs }) {
     });
     req.on('timeout', () => req.destroy(new Error('UniFi svarade inte i tid')));
     req.on('error', reject);
-    req.end(payload);
+    req.end(payload || undefined);
   });
 }
 
@@ -131,19 +135,26 @@ export function seenTable(database, retentionDays) {
   };
 }
 
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 // Polls the controller and hands every newly blocked flow (or a flow whose count has grown) to onEvent.
 // The controller returns a limited number of rows per request and may ignore paging, so a window that comes back
 // full is split in two until every part fits.
+// History is fetched newest first and a few chunks per poll (backfillChunks), so the gateway never gets a burst of
+// requests and a failed chunk is simply tried again on the next poll.
 export function unifiPoller({ url, apiKey, site = 'default', verifyTls = false, timeoutMs = 15_000,
   pageSize = 500, maxPages = 20, fullAt = 50, minWindowMs = 30_000, chunkMs = 6 * 3_600_000,
-  overlapMs = 120_000, backfillMs = 7 * 86_400_000, seen = memorySeen(), onEvent }) {
+  overlapMs = 120_000, backfillMs = 30 * 86_400_000, backfillChunks = 4, pauseMs = 0, seen = memorySeen(), onEvent }) {
   const base = new URL(url);
   if (!/^https?:$/.test(base.protocol)) throw new Error('UNIFI_URL måste börja med https://');
   const endpoint = new URL('/proxy/network/v2/api/site/' + encodeURIComponent(site) + '/traffic-flows', base);
   let since = null;
+  let cursor = null;
+  let oldest = null;
+  let running = false;
   const status = {
     enabled: true, lastPoll: null, lastOk: null, lastError: null, polls: 0, requests: 0, rows: 0, lastRows: 0,
-    blockedRows: 0, blocked: 0, skipped: 0, splits: 0, sample: null, skippedSample: null, shape: null,
+    blockedRows: 0, blocked: 0, skipped: 0, splits: 0, sample: null, skippedSample: null, shape: null, backfill: null,
   };
 
   function rowsOf(document) {
@@ -184,6 +195,7 @@ export function unifiPoller({ url, apiKey, site = 'default', verifyTls = false, 
     let rows = 0;
     let full = false;
     for (let page = 0; page < maxPages; page++) {
+      if (status.requests && pauseMs) await wait(pauseMs);
       status.requests++;
       const document = await post(endpoint, {
         timestampFrom: from, timestampTo: to, pageNumber: page, pageSize, search_text: '',
@@ -204,20 +216,124 @@ export function unifiPoller({ url, apiKey, site = 'default', verifyTls = false, 
     return rows;
   }
 
+  function backfillStatus() {
+    status.backfill = { days: Math.round(backfillMs / 864_000) / 100, done: cursor <= oldest, fetchedFrom: cursor, target: oldest };
+  }
+
   async function poll(now = Date.now()) {
+    if (running) return status;
+    running = true;
     status.polls++;
     status.lastPoll = now;
-    const start = since == null ? now - backfillMs : since - overlapMs;
+    if (since == null) {
+      oldest = now - backfillMs;
+      cursor = Math.max(oldest, now - chunkMs);
+    }
+    const start = since == null ? cursor : since - overlapMs;
     try {
       let rows = 0;
       for (let from = start; from < now; from += chunkMs) rows += await collect(from, Math.min(now, from + chunkMs), now);
       since = now;
+      // Then walk a little further back in time, until the whole retention window has been fetched once.
+      for (let step = 0; step < backfillChunks && cursor > oldest; step++) {
+        const from = Math.max(oldest, cursor - chunkMs);
+        rows += await collect(from, cursor, now);
+        cursor = from;
+      }
       status.lastRows = rows;
       status.lastOk = Date.now();
       status.lastError = null;
       seen.prune?.(now);
     } catch (error) {
       status.lastError = error.message;
+    } finally {
+      backfillStatus();
+      running = false;
+    }
+    return status;
+  }
+  return { poll, status };
+}
+
+// The name UniFi shows for a client: the alias set in UniFi first, then the name the device reports itself.
+function clientName(client) {
+  for (const value of [client?.name, client?.display_name, client?.hostname, client?.oui_name]) {
+    const name = typeof value === 'string' ? value.trim() : '';
+    if (name) return name;
+  }
+  return null;
+}
+
+// Reads the names of the gateway's clients so the device view can show them without a manual list.
+// Three sources are tried, because which ones accept an API key differs between UniFi releases:
+// the official integration API (connected clients), the classic list of active clients and the classic list of
+// every known client (also offline ones, with the alias and the fixed or last address).
+export function unifiClients({ url, apiKey, site = 'default', verifyTls = false, timeoutMs = 15_000, onName }) {
+  const base = new URL(url);
+  const options = { apiKey, verifyTls, timeoutMs };
+  const get = path => call('GET', new URL(path, base), undefined, options);
+  const status = { lastPoll: null, lastOk: null, lastError: null, names: 0, sources: {}, sample: null };
+  let running = false;
+
+  const list = document => [document, document?.data, document?.data?.data].find(Array.isArray) ?? [];
+
+  async function integration() {
+    const sites = list(await get('/proxy/network/integration/v1/sites'));
+    const match = sites.find(entry => entry.internalReference === site) ??
+      sites.find(entry => String(entry.name ?? '').toLowerCase() === site.toLowerCase()) ?? (sites.length === 1 ? sites[0] : null);
+    if (!match?.id) throw new Error('hittade inte siten ' + site);
+    const clients = [];
+    for (let offset = 0; offset < 5_000; offset += 200) {
+      const document = await get('/proxy/network/integration/v1/sites/' + encodeURIComponent(match.id) + '/clients?offset=' + offset + '&limit=200');
+      const page = list(document);
+      clients.push(...page.map(client => ({ ip: client.ipAddress ?? client.ip, name: clientName(client), raw: client })));
+      if (page.length < 200 || clients.length >= Number(document?.totalCount ?? Infinity)) break;
+    }
+    return clients;
+  }
+
+  async function active() {
+    return list(await get('/proxy/network/api/s/' + encodeURIComponent(site) + '/stat/sta'))
+      .map(client => ({ ip: client.ip, name: clientName(client), raw: client }));
+  }
+
+  async function known() {
+    return list(await get('/proxy/network/api/s/' + encodeURIComponent(site) + '/rest/user'))
+      .map(client => ({ ip: client.use_fixedip && client.fixed_ip ? client.fixed_ip : client.last_ip ?? client.fixed_ip, name: clientName(client), raw: client }));
+  }
+
+  async function poll(now = Date.now()) {
+    if (running) return status;
+    running = true;
+    status.lastPoll = now;
+    const names = new Map();
+    // Known clients go first; the connected lists come after them, so a current address wins over an old one.
+    for (const [key, read] of [['known', known], ['active', active], ['integration', integration]]) {
+      try {
+        const clients = await read();
+        let named = 0;
+        for (const client of clients) {
+          if (!client.ip || !client.name) continue;
+          names.set(String(client.ip), client.name);
+          named++;
+          status.sample ??= client.raw;
+        }
+        status.sources[key] = { ok: true, clients: clients.length, named };
+      } catch (error) {
+        status.sources[key] = { ok: false, error: error.message };
+      }
+    }
+    try {
+      for (const [ip, name] of names) onName(ip, name, now);
+    } finally {
+      running = false;
+    }
+    status.names = names.size;
+    const failed = Object.values(status.sources).filter(source => !source.ok);
+    if (failed.length === 3) status.lastError = failed[0].error;
+    else {
+      status.lastError = null;
+      status.lastOk = now;
     }
     return status;
   }
