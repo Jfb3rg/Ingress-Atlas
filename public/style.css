@@ -121,8 +121,8 @@ dialog dl[hidden]{display:none}
 .threats .section-head{flex-wrap:wrap;align-items:flex-start}
 .threats .section-head .muted{display:block}
 .threat-actions{display:flex;flex-wrap:wrap;gap:6px}
-.threat-actions button,.threat-actions a,.copy-ip{border:1px solid #325062;background:#0b1c2a;border-radius:6px;padding:5px 11px;font-size:13px;font-weight:600;color:var(--text);text-decoration:none}
-.threat-actions button:hover,.threat-actions a:hover,.copy-ip:hover{background:#203644}
+.threat-actions button,.threat-actions a,.copy-ip{border:1px solid var(--control-line);background:var(--control-bg);border-radius:6px;padding:5px 11px;font-size:13px;font-weight:600;color:var(--text);text-decoration:none}
+.threat-actions button:hover,.threat-actions a:hover,.copy-ip:hover{background:var(--pressed-bg)}
 .copy-ip{padding:1px 7px;font-size:11px;margin-left:8px;vertical-align:1px}
 .copy-status{min-height:18px;padding:0 16px}
 .threat-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,275px);gap:14px;align-items:start;padding-bottom:12px}
