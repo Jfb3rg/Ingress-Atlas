@@ -470,6 +470,7 @@ describe('UniFi API', () => {
       }
       assert.equal(health.unifiApi.enabled, true);
       assert.equal(health.unifiApi.blocked, 7);
+      assert.equal(health.unifiApi.lastNew, 7);
       const { body } = await server.get('/api/overview?period=1h&action=blocked');
       assert.equal(body.totals.blocked, 7);
       assert.equal(body.events[0].remote, '45.33.32.156');
@@ -487,6 +488,11 @@ describe('UniFi API', () => {
         await new Promise(resolve => setTimeout(resolve, 100));
       }
       assert.equal(health.unifiApi.blocked, 0);
+      // The status bar must still say that the flow is stored, not that nothing was fetched.
+      assert.equal(health.unifiApi.lastNew, 0);
+      assert.ok(health.unifiApi.lastKnown >= 1);
+      assert.deepEqual(health.unifiApi.stored, { flows: 1, hits: 7 });
+      assert.ok(health.unifiApi.started > 0);
       assert.equal((await server.get('/api/overview?period=1h&action=blocked')).body.totals.blocked, 7);
     } finally {
       await server.stop();

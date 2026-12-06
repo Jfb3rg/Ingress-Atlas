@@ -49,7 +49,7 @@ test('polls with the API key and only adds new hits', async () => {
 
     rows = [row('a', 5)];
     await poller.poll(1_765_000_160_000);
-    assert.equal(requests[1].body.timestampFrom, 1_765_000_100_000 - 120_000);
+    assert.equal(requests[1].body.timestampFrom, 1_765_000_100_000 - 30 * 60_000);
     assert.deepEqual(saved[1], { source: '203.0.113.9', time: 1_765_000_160_000, hits: 2 });
     await poller.poll(1_765_000_220_000);
     assert.equal(saved.length, 2);
@@ -201,6 +201,39 @@ test('reads client names from every UniFi client list that answers', async () =>
     assert.deepEqual(Object.fromEntries(names), {
       '192.168.1.9': 'NAS', '192.168.1.31': 'Johans telefon', '192.168.1.50': 'Skrivare',
     });
+  } finally {
+    server.close();
+  }
+});
+
+test('looks back again for flows the controller lists late, without counting them twice', async () => {
+  const now = 1_765_000_000_000;
+  let rows = [];
+  const windows = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', chunk => body += chunk);
+    request.on('end', () => {
+      const { timestampFrom, timestampTo } = JSON.parse(body);
+      windows.push([timestampFrom, timestampTo]);
+      response.end(JSON.stringify({ data: rows.filter(item => item.time >= timestampFrom && item.time < timestampTo) }));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const poller = unifiPoller({
+    url: 'http://127.0.0.1:' + server.address().port, apiKey: 'k', backfillMs: 3_600_000, onEvent: () => true,
+  });
+  try {
+    let status = await poller.poll(now);
+    assert.equal(status.lastNew, 0);
+    // A block from ten minutes before the last poll shows up only now.
+    rows = [row('late', 3, { time: now - 10 * 60_000 })];
+    status = await poller.poll(now + 60_000);
+    assert.equal(status.lastNew, 3);
+    status = await poller.poll(now + 120_000);
+    assert.equal(status.lastNew, 0);
+    assert.equal(status.lastKnown, 1);
+    assert.equal(status.blocked, 3);
   } finally {
     server.close();
   }

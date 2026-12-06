@@ -23,6 +23,7 @@
       </div>
     </div>
   </header>
+  <div class="status-bar" id="flow-status" role="status" aria-live="polite" hidden><div class="status-bar-inner" id="flow-items"></div></div>
   <main>
     <div class="heading">
       <div><h1>Trafiköversikt</h1><p>Internettrafik som rapporterats av din gateway</p></div>
@@ -116,7 +117,6 @@
         <button type="button" id="page-next">Nästa ›</button>
       </nav>
     </section>
-    <p id="flow-status" class="flow-status muted" hidden></p>
   </main>
   <dialog id="details">
     <div class="section-head"><h2 id="detail-title">Händelse</h2><form method="dialog"><button aria-label="Stäng">Stäng</button></form></div>

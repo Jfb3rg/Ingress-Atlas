@@ -128,7 +128,9 @@ export function seenTable(database, retentionDays) {
   const write = database.prepare('INSERT INTO unifi_flows (id, hits, ts) VALUES (?, ?, ?) ' +
     'ON CONFLICT(id) DO UPDATE SET hits = excluded.hits, ts = excluded.ts');
   const prune = database.prepare('DELETE FROM unifi_flows WHERE ts < ?');
+  const total = database.prepare('SELECT COUNT(*) AS flows, COALESCE(SUM(hits), 0) AS hits FROM unifi_flows');
   return {
+    total: () => ({ ...total.get() }),
     get: id => read.get(id)?.hits,
     set: (id, hits, ts = Date.now()) => write.run(id, hits, ts),
     prune: (now = Date.now()) => prune.run(now - retentionDays * 86_400_000),
@@ -142,9 +144,11 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 // full is split in two until every part fits.
 // History is fetched newest first and a few chunks per poll (backfillChunks), so the gateway never gets a burst of
 // requests and a failed chunk is simply tried again on the next poll.
+// Each poll looks overlapMs back again, because the controller can list a flow some minutes after it started;
+// the seen table keeps such a flow from being counted twice.
 export function unifiPoller({ url, apiKey, site = 'default', verifyTls = false, timeoutMs = 15_000,
   pageSize = 500, maxPages = 20, fullAt = 50, minWindowMs = 30_000, chunkMs = 6 * 3_600_000,
-  overlapMs = 120_000, backfillMs = 30 * 86_400_000, backfillChunks = 4, pauseMs = 0, seen = memorySeen(), onEvent }) {
+  overlapMs = 30 * 60_000, backfillMs = 30 * 86_400_000, backfillChunks = 4, pauseMs = 0, seen = memorySeen(), onEvent }) {
   const base = new URL(url);
   if (!/^https?:$/.test(base.protocol)) throw new Error('UNIFI_URL måste börja med https://');
   const endpoint = new URL('/proxy/network/v2/api/site/' + encodeURIComponent(site) + '/traffic-flows', base);
@@ -152,9 +156,12 @@ export function unifiPoller({ url, apiKey, site = 'default', verifyTls = false, 
   let cursor = null;
   let oldest = null;
   let running = false;
+  // New and already stored blocked rows in the poll that is running now.
+  let pollNew = 0;
+  let pollKnown = 0;
   const status = {
     enabled: true, lastPoll: null, lastOk: null, lastError: null, polls: 0, requests: 0, rows: 0, lastRows: 0,
-    blockedRows: 0, blocked: 0, skipped: 0, splits: 0, sample: null, skippedSample: null, shape: null, backfill: null,
+    started: Date.now(), blockedRows: 0, blocked: 0, lastNew: 0, lastKnown: 0, stored: null, skipped: 0, splits: 0, sample: null, skippedSample: null, shape: null, backfill: null,
   };
 
   function rowsOf(document) {
@@ -177,13 +184,18 @@ export function unifiPoller({ url, apiKey, site = 'default', verifyTls = false, 
       const key = flow.id ?? JSON.stringify([flow.time, flow.event.source, flow.event.destination, flow.event.port]);
       const before = seen.get(key) ?? 0;
       const added = flow.hits - before;
-      if (added <= 0) continue;
+      if (added <= 0) {
+        pollKnown++;
+        continue;
+      }
       fresh++;
       seen.set(key, flow.hits, now);
       // A flow seen before has grown since then, so its new hits belong to now.
       const time = before ? now : Math.min(now, flow.time ?? now);
-      if (onEvent(flow.event, time, added)) status.blocked += added;
-      else {
+      if (onEvent(flow.event, time, added)) {
+        status.blocked += added;
+        pollNew += added;
+      } else {
         status.skipped++;
         status.skippedSample = row;
       }
@@ -225,6 +237,8 @@ export function unifiPoller({ url, apiKey, site = 'default', verifyTls = false, 
     running = true;
     status.polls++;
     status.lastPoll = now;
+    pollNew = 0;
+    pollKnown = 0;
     if (since == null) {
       oldest = now - backfillMs;
       cursor = Math.max(oldest, now - chunkMs);
@@ -241,9 +255,12 @@ export function unifiPoller({ url, apiKey, site = 'default', verifyTls = false, 
         cursor = from;
       }
       status.lastRows = rows;
+      status.lastNew = pollNew;
+      status.lastKnown = pollKnown;
       status.lastOk = Date.now();
       status.lastError = null;
       seen.prune?.(now);
+      if (seen.total) status.stored = seen.total();
     } catch (error) {
       status.lastError = error.message;
     } finally {
