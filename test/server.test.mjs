@@ -149,6 +149,26 @@ describe('demoläge (minnesdatabas)', () => {
     assert.ok(body.rankings.source.every(row => 'network' in row));
   });
 
+  test('/api/toplists och /api/blocklist.txt visar angripare för perioden', async () => {
+    const { status, body } = await server.get('/api/toplists?period=24h');
+    assert.equal(status, 200);
+    assert.equal(body.period, '24h');
+    assert.ok(body.attackers.length > 0 && body.attackers.length <= 25);
+    assert.ok(body.attackers.every(row => row.ips + row.blocked > 0));
+    assert.ok(body.countries.length > 0 && body.ports.length > 0);
+    for (let i = 1; i < body.countries.length; i++) assert.ok(body.countries[i - 1].count >= body.countries[i].count);
+
+    const response = await fetch(server.base + '/api/blocklist.txt?period=24h');
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /^text\/plain/);
+    const addresses = (await response.text()).trim().split('\n');
+    assert.deepEqual(addresses.slice(0, body.attackers.length), body.attackers.map(row => row.address));
+
+    assert.equal((await server.get('/api/toplists?period=2h')).status, 400);
+    assert.equal((await fetch(server.base + '/api/blocklist.txt?period=x')).status, 400);
+    assert.equal((await fetch(server.base + '/toplists.js')).status, 200);
+  });
+
   test('trafikfiltret begränsar listor men inte totalsummor', async () => {
     const all = (await server.get('/api/overview?period=24h')).body;
     const { body } = await server.get('/api/overview?period=24h&action=blocked');

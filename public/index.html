@@ -8,6 +8,7 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
+  <script defer src="/toplists.js"></script>
 </head>
 <body>
   <header class="top">
@@ -65,6 +66,30 @@
         <section class="panel ranking"><h2>Externa IP-adresser</h2><ol id="source"></ol></section>
       </aside>
     </div>
+    <section class="panel threats" aria-labelledby="threats-title">
+      <header class="section-head">
+        <div><h2 id="threats-title">Värsta angripare</h2><span class="muted" id="threats-note">IPS-larm och blockerad trafik under vald period</span></div>
+        <div class="threat-actions">
+          <button type="button" id="copy-blocklist" title="Kopiera alla adresser, en per rad">Kopiera blocklista</button>
+          <button type="button" id="copy-blocklist-comma" title="Kopiera alla adresser, separerade med komma">Kopiera med komma</button>
+          <a id="download-blocklist" href="/api/blocklist.txt?period=24h" download>Ladda ner .txt</a>
+        </div>
+      </header>
+      <p class="copy-status muted" id="copy-status" role="status" aria-live="polite"></p>
+      <div class="threat-grid">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Extern IP</th><th>Land</th><th>Träffar</th><th>IPS-larm</th><th>Portar</th><th>Senast</th></tr></thead>
+            <tbody id="attackers"></tbody>
+          </table>
+          <p class="empty" id="no-attackers" hidden>Inga IPS-larm eller blockeringar under den valda perioden.</p>
+        </div>
+        <div class="threat-side">
+          <section class="ranking"><h2>Länder</h2><ol id="threat-countries"></ol></section>
+          <section class="ranking"><h2>Portar</h2><ol id="threat-ports"></ol></section>
+        </div>
+      </div>
+    </section>
     <section class="panel history">
       <header class="section-head"><h2>Senaste händelser</h2><span id="last-seen" class="muted"></span></header>
       <div class="table-wrap">
