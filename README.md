@@ -1,6 +1,6 @@
 # Ingress Atlas
 
-Ingress Atlas visar rapporterad internettrafik från en UniFi Cloud Gateway Fiber på en lokal karta. Du kan välja de senaste 15 minuterna, 1 timme, 24 timmar, 7 dagar, 14 dagar eller 30 dagar och filtrera på blockerad, tillåten och oklassad trafik. Kartans pulser följer trafikens riktning. Klicka på en kartpunkt eller extern IP för att se händelsens detaljer. Webbpanelen kommer ihåg ditt valda tidsintervall och trafikfilter när sidan laddas om. **Senaste händelser** visar 20 rader per sida, och versionsnumret står uppe till vänster.
+Ingress Atlas visar rapporterad internettrafik från en UniFi Cloud Gateway Fiber på en lokal karta. Du kan välja de senaste 15 minuterna, 1 timme, 24 timmar, 7 dagar, 14 dagar eller 30 dagar och filtrera på blockerad trafik, tillåten trafik och trafikflöden. Kartans pulser följer trafikens riktning. Klicka på en kartpunkt eller extern IP för att se händelsens detaljer. Webbpanelen kommer ihåg ditt valda tidsintervall och trafikfilter när sidan laddas om. **Senaste händelser** visar 20 rader per sida, och versionsnumret står uppe till vänster.
 
 ## Starta på Unraid
 
@@ -53,7 +53,7 @@ Om du vill använda **GeoLite2 City** i stället, lägg `GeoLite2-City.mmdb` i m
 
 ## Vilka loggar som visas
 
-**All trafik** visar de inkommande och utgående internetflöden och brandväggshändelser som UCG exporterar och appen kan tolka. **Blockerat** och **Tillåtet** kräver ett beslut i exporten. IPFIX-flöden utan beslut visas under **Ej klassat**. Flöden enbart mellan interna adresser hoppas över. Riktningen härleds från adresserna, WAN-regeln och vid behov `WAN_INTERFACES` eller `WAN_DESTINATIONS`. För routade publika nät kan du lägga in din WAN-adress eller ditt IPv6-prefix i `WAN_DESTINATIONS`.
+**All trafik** visar de inkommande och utgående internetflöden och brandväggshändelser som UCG exporterar och appen kan tolka. **Blockerat** och **Tillåtet** kräver ett beslut i exporten. NetFlow (IPFIX) säger inte om trafiken släpptes igenom, så de flödena visas som **Trafikflöde**. Flöden enbart mellan interna adresser hoppas över. Riktningen härleds från adresserna, WAN-regeln och vid behov `WAN_INTERFACES` eller `WAN_DESTINATIONS`. För routade publika nät kan du lägga in din WAN-adress eller ditt IPv6-prefix i `WAN_DESTINATIONS`.
 
 Blockeringarna omfattar händelser som gatewayen skickar med loggningen aktiverad. Detaljer som destinationsport och IPS-signatur visas när loggen innehåller dem. Tabellen använder appens mottagningstid.
 
