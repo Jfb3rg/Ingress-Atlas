@@ -422,6 +422,59 @@ function goToPage(next) {
   void refresh();
 }
 
+const shortClock = new Intl.DateTimeFormat('sv-SE', {timeStyle: 'short'});
+const dayOnly = new Intl.DateTimeFormat('sv-SE', {dateStyle: 'short'});
+
+// Today's times are shown as a clock time only; older ones with the date.
+function when(time) {
+  return dayOnly.format(time) === dayOnly.format(Date.now()) ? shortClock.format(time) : stamp.format(time);
+}
+
+function count(value, one, many) {
+  return format.format(value) + ' ' + (value === 1 ? one : many);
+}
+
+// The bar under the header: what the app is receiving right now, from UniFi's API and from IPFIX.
+function renderStatusBar(data) {
+  const bar = get('flow-status');
+  bar.hidden = data.demo;
+  if (data.demo) return;
+  const items = [];
+  const add = (title, text, state = 'ok') => {
+    const item = element('span', undefined, 'status-item');
+    item.dataset.state = state;
+    item.append(element('strong', title), document.createTextNode(' ' + text));
+    items.push(item);
+  };
+  const api = data.unifiApi;
+  if (api?.enabled) {
+    if (api.lastError) add('UniFi API', 'fel: ' + api.lastError, 'warning');
+    else if (!api.lastOk) add('UniFi API', 'ansluter…', 'waiting');
+    else {
+      const parts = ['hämtat ' + when(api.lastOk)];
+      parts.push(api.lastNew ? count(api.lastNew, 'ny blockering', 'nya blockeringar') + ' i senaste hämtningen'
+        : 'inga nya blockeringar i senaste hämtningen');
+      parts.push(count(api.blocked, 'ny', 'nya') + ' sedan appen startade ' + when(api.started));
+      if (api.stored) parts.push(count(api.stored.flows, 'blockerat flöde', 'blockerade flöden') + ' från UniFi sparade');
+      add('UniFi API', parts.join(' · '));
+      const backfill = api.backfill;
+      if (backfill && !backfill.done && backfill.fetchedFrom) {
+        const done = Math.min(backfill.days, Math.floor((api.lastPoll - backfill.fetchedFrom) / 86_400_000));
+        add('Historik', 'hämtar äldre blockeringar: ' + format.format(done) + ' av ' + format.format(backfill.days) + ' dagar klara', 'waiting');
+      }
+      if (api.skipped) add('Obs', count(api.skipped, 'blockering', 'blockeringar') + ' från UniFi kunde inte visas (t.ex. bara lokala adresser)', 'waiting');
+    }
+  } else if (api) {
+    add('UniFi API', 'av. Lägg till variabeln UNIFI_API_KEY i Unraid för att se UniFis blockeringar.', 'warning');
+  }
+  if (data.totals.flows) add('IPFIX', count(data.totals.flows, 'flöde', 'flöden') + ' i perioden (exporterat urval)');
+  else if (!data.flowPackets) add('IPFIX', 'väntar på NetFlow från UniFi', 'waiting');
+  if (Number.parseInt(period, 10) > data.retentionDays && period.endsWith('d')) {
+    add('Lagring', 'containern sparar ' + data.retentionDays + ' dagar. Ändra lagringstiden i Unraid för längre historik.', 'warning');
+  }
+  get('flow-items').replaceChildren(...items);
+}
+
 function render(data) {
   renderVersion(data.version);
   const status = get('status');
@@ -430,23 +483,7 @@ function render(data) {
   status.dataset.state = data.demo || data.received || data.flowPackets || data.latestStored ? 'ok' : 'warning';
   for (const key of ['count', 'blocked', 'unknown']) get(key).textContent = format.format(data.totals[key]);
   get('geo-credit').hidden = data.geoSource !== 'db-ip' && data.asnSource !== 'db-ip';
-  const flow = get('flow-status');
-  flow.hidden = data.demo;
-  const note = [];
-  if (data.totals.flows) note.push(format.format(data.totals.flows) + ' IPFIX-flöden i perioden (exporterat urval)');
-  else if (!data.flowPackets) note.push('Väntar på NetFlow (IPFIX) från UniFi.');
-  const api = data.unifiApi;
-  if (api?.enabled) {
-    note.push(api.lastError ? 'UniFi API: ' + api.lastError : api.lastOk
-      ? 'UniFi API hämtat ' + stamp.format(api.lastOk) + ' (' + format.format(api.blocked) + ' blockeringar sedan start)'
-      : 'Ansluter till UniFi API…');
-  } else if (api && !data.demo) {
-    note.push('UniFi API är av. Lägg till variabeln UNIFI_API_KEY i Unraid för att se UniFis blockeringar.');
-  }
-  if (Number.parseInt(period, 10) > data.retentionDays && period.endsWith('d')) {
-    note.push('Containern sparar ' + data.retentionDays + ' dagar. Ändra lagringstiden i Unraid för längre historik.');
-  }
-  flow.textContent = note.join(' · ');
+  renderStatusBar(data);
   renderMap(data);
   for (const [key, rows] of Object.entries(data.rankings)) renderRanking(key, rows);
   get('last-seen').textContent = data.demo ? 'Exempeldata' : data.latestStored
