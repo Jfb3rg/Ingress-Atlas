@@ -30,7 +30,7 @@ Om du uppdaterar en redan installerad container, välj **Docker → Ingress-Atla
 2. Ange **Unraids LAN-IP** och syslogporten som UDP. Tryck **Apply Changes**.
 3. För enskilda befintliga blockregler mellan **External** och **Gateway** eller **Internal**, kontrollera att loggning är aktiv där du vill se händelser. Appen visar händelser som UCG exporterar. [Ubiquitis dokumentation om zonbaserad brandvägg](https://help.ui.com/hc/en-us/articles/115003173168-Zone-Based-Firewalls-in-UniFi)
 4. För bredare trafikvisning, aktivera **NetFlow (IPFIX)** på samma **CyberSecure → Traffic Logging**-sida. Ange Unraids LAN-IP och port **2055** som standard. UCG Fiber skickar ett urval av flöden. Syslog används fortsatt för brandväggs- och IPS-händelser. [Ubiquitis dokumentation om trafikloggning](https://help.ui.com/hc/en-us/articles/32201256219799-Traffic-Flows-and-Traffic-Logging-in-UniFi-Network)
-5. Öppna `/health` på webbpanelen. `received` och `stored` gäller syslog. `flowPackets` och `flowEvents` visar mottagna IPFIX-paket respektive sparade flöden sedan appstart. Om `received` ökar men `stored` står still, öppna `/debug/syslog`. Där visas de tio senaste syslograderna som liknar brandväggsloggar men som appen inte kunde tolka. Vanliga systemloggar visas inte där. Sidan sparar inget på disk.
+5. Öppna `/health` på webbpanelen. `received` och `stored` gäller syslog. `flowPackets` och `flowEvents` visar mottagna IPFIX-paket respektive sparade flöden sedan appstart. Om `received` ökar men `stored` står still, öppna `/debug/syslog`. Där visas de tio senaste syslograderna som innehåller trafikadresser (`src=`/`SRC=`) men som appen inte kunde tolka. Systemloggar och routinghändelser visas inte där. Sidan sparar inget på disk.
 
 ## Docker Compose
 

@@ -184,8 +184,8 @@ if (demo) {
     for (const line of message.toString('utf8', 0, 16384).split(/\r?\n/).slice(0, 16)) {
       const event = parseUniFi(line, options);
       if (!event) {
-        // Only keep lines that look like traffic logs, so system chatter does not push them out.
-        if (/CEF:|\bSRC=|\bDST=|firewall|block|drop/i.test(line)) unparsed.unshift({ time: lastSeen, line: line.slice(0, 2000) });
+        // Only keep lines with traffic addresses, so system chatter and routing notices do not push them out.
+        if (/\b(?:src|dst)=[\da-f:.]+/i.test(line)) unparsed.unshift({ time: lastSeen, line: line.slice(0, 2000) });
         unparsed.length = Math.min(unparsed.length, 10);
         continue;
       }
