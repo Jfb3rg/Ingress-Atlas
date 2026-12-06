@@ -36,7 +36,7 @@ test('polls with the API key and only adds new hits', async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const saved = [];
   const poller = unifiPoller({
-    url: 'http://127.0.0.1:' + server.address().port, apiKey: 'secret', site: 'default',
+    url: 'http://127.0.0.1:' + server.address().port, apiKey: 'secret', site: 'default', backfillMs: 3_600_000,
     onEvent: (event, time, hits) => saved.push({ source: event.source, time, hits }) > 0,
   });
   try {
@@ -80,27 +80,45 @@ test('guesses the direction when UniFi leaves it out', () => {
   assert.equal(flow.event.directionHint, 'inbound');
 });
 
-test('falls back to an unfiltered query when the blocked filter returns nothing', async () => {
-  const bodies = [];
+test('splits a full time window until every blocked flow is fetched', async () => {
+  // 120 flows spread over an hour; the fake controller ignores paging and returns at most 50 rows, newest first.
+  const all = Array.from({ length: 120 }, (_, i) => row('f' + i, 1, { time: 1_765_000_000_000 + i * 30_000 }));
+  let requests = 0;
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', chunk => body += chunk);
     request.on('end', () => {
-      const parsed = JSON.parse(body);
-      bodies.push(parsed);
-      response.end(JSON.stringify({ data: parsed.action.length ? [] : [row('x', 2), row('y', 1, { action: 'allowed' })] }));
+      requests++;
+      const { timestampFrom, timestampTo } = JSON.parse(body);
+      const hit = all.filter(flow => flow.time >= timestampFrom && flow.time <= timestampTo).reverse().slice(0, 50);
+      response.end(JSON.stringify({ data: hit }));
     });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  let hits = 0;
-  const poller = unifiPoller({ url: 'http://127.0.0.1:' + server.address().port, apiKey: 'k', onEvent: (e, t, h) => (hits += h) > 0 });
+  const ids = new Set();
+  const seen = new Map();
+  const poller = unifiPoller({
+    url: 'http://127.0.0.1:' + server.address().port, apiKey: 'k', backfillMs: 3_600_000, chunkMs: 3_600_000,
+    seen: { get: id => seen.get(id), set: (id, hits) => seen.set(id, hits) },
+    onEvent: event => ids.add(event.source + seen.size) || true,
+  });
   try {
-    const status = await poller.poll();
-    assert.equal(bodies.length, 2);
-    assert.equal(hits, 2);
-    assert.equal(status.lastRows, 2);
-    assert.equal(status.blockedRows, 1);
+    const status = await poller.poll(1_765_000_000_000 + 3_600_000);
+    assert.equal(status.lastError, null);
+    assert.equal(seen.size, 120);
+    assert.equal(status.blocked, 120);
+    assert.ok(status.splits > 0);
+    assert.ok(requests < 40);
   } finally {
     server.close();
   }
+});
+
+test('labels IPS rows with the signature', () => {
+  const flow = readFlowRow(row('s', 1, {
+    policies: [{ internal_type: 'SIGNATURE', name: 'CINS Army Reputation List', type: 'INTRUSION_PREVENTION' }],
+    ips: { signature: 'ET CINS Active Threat Intelligence Poor Reputation IP group 254' },
+  }));
+  assert.equal(flow.event.kind, 'ips');
+  assert.equal(flow.event.label, 'ET CINS Active Threat Intelligence Poor Reputation IP group 254');
 });

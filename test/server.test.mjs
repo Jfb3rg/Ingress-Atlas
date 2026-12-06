@@ -442,9 +442,9 @@ describe('UniFi API', () => {
       }] })));
     });
     await new Promise(resolve => controller.listen(0, '127.0.0.1', resolve));
-    const server = await realServer(folder(), {
-      UNIFI_API_KEY: 'nyckel', UNIFI_URL: 'http://127.0.0.1:' + controller.address().port,
-    });
+    const dataDir = folder();
+    const settings = { UNIFI_API_KEY: 'nyckel', UNIFI_URL: 'http://127.0.0.1:' + controller.address().port };
+    let server = await realServer(dataDir, settings);
     try {
       let health;
       for (let i = 0; i < 50; i++) {
@@ -461,6 +461,17 @@ describe('UniFi API', () => {
       const debug = (await server.get('/debug/unifi')).body;
       assert.equal(debug.sample.id, 'f1');
       assert.equal(JSON.stringify(debug).includes('nyckel'), false);
+
+      // After a restart the same flows are fetched again but must not be counted twice.
+      await server.stop();
+      server = await realServer(dataDir, settings);
+      for (let i = 0; i < 50; i++) {
+        health = (await server.get('/health')).body;
+        if (health.unifiApi.lastOk) break;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.equal(health.unifiApi.blocked, 0);
+      assert.equal((await server.get('/api/overview?period=1h&action=blocked')).body.totals.blocked, 7);
     } finally {
       await server.stop();
       controller.close();
