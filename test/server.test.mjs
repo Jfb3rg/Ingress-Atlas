@@ -232,6 +232,30 @@ describe('demoläge (minnesdatabas)', () => {
     assert.ok(overview.events.every(event => event.deviceName && event.local.startsWith('192.168.1.')));
   });
 
+  test('/api/host visar detaljer för en enhet och för en extern IP', async () => {
+    const { status, body: device } = await server.get('/api/host?ip=192.168.1.20&tz=60');
+    assert.equal(status, 200);
+    assert.equal(device.role, 'local');
+    assert.equal(device.name, 'Laptop');
+    assert.ok(device.count > 0 && device.first <= device.last);
+    assert.ok(device.countries.length > 0 && device.partners.length > 0 && device.ports.length > 0);
+    assert.equal(device.timeline.length, 30);
+    assert.equal(device.timeline.reduce((sum, row) => sum + row.count, 0), device.count);
+
+    const { body: remote } = await server.get('/api/host?ip=' + encodeURIComponent(device.partners[0].address));
+    assert.equal(remote.role, 'remote');
+    assert.ok(remote.partners.every(row => row.address.startsWith('192.168.1.') && row.name));
+    assert.ok(remote.country);
+
+    const { body: attacker } = await server.get('/api/host?ip=198.51.100.71');
+    assert.ok(attacker.blocked > 0);
+    assert.ok(attacker.signatures.some(row => row.kind === 'ips' && row.label === 'Exempel på IPS-signatur'));
+
+    for (const query of ['', 'ip=', 'ip=inte-en-ip', 'ip=1.2.3.4&tz=x', 'ip=1.2.3.4&tz=9999']) {
+      assert.equal((await server.get('/api/host?' + query)).status, 400, query);
+    }
+  });
+
   test('statiska filer serveras med säkerhetshuvuden', async () => {
     const response = await fetch(server.base + '/');
     assert.equal(response.status, 200);

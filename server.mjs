@@ -9,6 +9,7 @@ import { openStore } from './store.mjs';
 import { seenTable, unifiClients, unifiPoller } from './unifi-api.mjs';
 import { createToplists } from './toplists.mjs';
 import { openDevices } from './devices.mjs';
+import { createHostDetails } from './host.mjs';
 import { createNotifier, safeNotifyConfig } from './notify.mjs';
 
 const env = process.env;
@@ -53,6 +54,7 @@ const assets = new Map([
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/theme.js', ['theme.js', 'text/javascript; charset=utf-8']],
   ['/toplists.js', ['toplists.js', 'text/javascript; charset=utf-8']],
+  ['/host.js', ['host.js', 'text/javascript; charset=utf-8']],
   ['/world.svg', ['world.svg', 'image/svg+xml']],
   ['/country-labels.json', ['country-labels.json', 'application/json; charset=utf-8']],
   ['/icon.svg', ['icon.svg', 'image/svg+xml']],
@@ -350,6 +352,20 @@ function deviceOverview(period, action) {
   return value;
 }
 
+const hosts = createHostDetails(database, { retentionDays: days, networkName, geolocate, nameOf: ip => devices.nameOf(ip) });
+const hostViews = new Map();
+function hostDetails(ip, offset) {
+  const key = ip + ':' + offset;
+  const now = Date.now();
+  const cached = hostViews.get(key);
+  if (cached && cached.until > now) return cached.value;
+  const value = hosts.details(ip, { now, offset });
+  // Keep the cache small: a click opens one address at a time.
+  if (hostViews.size >= 100) hostViews.delete(hostViews.keys().next().value);
+  hostViews.set(key, { value, until: now + 10_000 });
+  return value;
+}
+
 function json(response, value, status = 200) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   response.end(JSON.stringify(value));
@@ -397,6 +413,13 @@ createServer((request, response) => {
     });
     const list = hostile.blocklist(Date.now() - windows[period]);
     return response.end(list.length ? list.join('\n') + '\n' : '');
+  }
+  if (url.pathname === '/api/host') {
+    const ip = url.searchParams.get('ip')?.trim() ?? '';
+    const offset = Number(url.searchParams.get('tz') ?? 0);
+    if (!isIP(ip)) return json(response, { error: 'Ogiltig IP-adress' }, 400);
+    if (!Number.isInteger(offset) || Math.abs(offset) > 14 * 60) return json(response, { error: 'Ogiltig tidszon' }, 400);
+    return json(response, { demo, ...hostDetails(ip, offset) });
   }
   if (url.pathname === '/api/devices') {
     const period = url.searchParams.get('period') ?? '15m';

@@ -215,3 +215,55 @@ dialog dl[hidden]{display:none}
   .pager span{order:-1;width:100%;text-align:center}
   dialog dl{grid-template-columns:88px 1fr;padding-inline:12px}
 }
+
+/* Clickable addresses and device names open the detail view (public/host.js) */
+.host-link,dialog .host-link,td .host-link{border:0;background:none;color:var(--cyan);padding:0;font:inherit;font-weight:inherit;text-align:left;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;border-radius:3px}
+.host-link:hover,dialog .host-link:hover{text-decoration:underline;background:none;color:var(--cyan)}
+.host-link:focus-visible,.event-time:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+.device-cell .host-link{color:var(--text)}
+.device-name strong .host-link{color:var(--strong);display:block}
+td .event-time{color:var(--text);font-variant-numeric:tabular-nums}
+.ranking li span:first-child .host-link{display:inline}
+
+/* Detail dialog */
+.host-dialog{width:min(620px,calc(100% - 24px));max-height:calc(100dvh - 24px);padding:0;overflow:auto;overscroll-behavior:contain}
+.host-inner{padding-bottom:16px}
+.host-head{position:sticky;top:0;z-index:1;background:var(--panel);border-bottom:1px solid var(--line);justify-content:flex-start}
+.host-heading{flex:1;min-width:0}
+.host-heading h2{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.host-heading span{display:block}
+dialog .host-back{font-size:20px;line-height:1;padding:4px 10px;color:var(--text)}
+.host-actions{display:flex;flex-wrap:wrap;gap:6px;padding:12px 16px 0}
+dialog .host-action,.host-action{border:1px solid var(--control-line);background:var(--control-bg);border-radius:6px;padding:5px 11px;font-size:13px;font-weight:600;color:var(--text);text-decoration:none;margin:0}
+dialog .host-action:hover{background:var(--pressed-bg);color:var(--strong)}
+.host-dialog dl{grid-template-columns:130px 1fr;padding-top:4px}
+.host-section{padding:6px 16px 10px}
+.host-section h3{font-size:13px;font-weight:650;margin:4px 0 6px}
+.host-legend{display:flex;gap:14px;font-size:12px;margin-bottom:4px}
+.host-legend i{display:inline-block;width:8px;height:8px;margin:0 6px 1px 0;border-radius:2px;background:var(--blue)}
+.host-legend i.hostile{background:var(--orange)}
+.host-chart{display:block;width:100%;height:auto;overflow:visible}
+.host-bar{fill:var(--blue)}
+.host-bar.hostile{fill:var(--orange)}
+.host-axis{stroke:var(--line)}
+.host-hit{fill:transparent}
+.host-day{outline:none;cursor:default}
+.host-day:hover .host-hit,.host-day:focus-visible .host-hit{fill:var(--hover-bg)}
+.host-scale{display:flex;justify-content:space-between;font-size:11px;margin-top:2px}
+.host-tip{min-height:20px;font-size:12px;margin-top:4px;color:var(--text)}
+.host-sections{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.host-list{list-style:none;padding:0;margin:0}
+.host-list li{display:grid;grid-template-columns:minmax(0,1fr) 44px auto;align-items:center;gap:8px;font-size:12px;line-height:1.5;padding:2px 0}
+.host-list progress{width:44px}
+.host-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.host-list .num{font-variant-numeric:tabular-nums;color:var(--muted)}
+.host-note{padding:4px 16px 0;font-size:12px}
+.host-dialog .copy-status{min-height:0}
+.host-dialog .copy-status:not(:empty){padding-top:6px}
+@media(max-width:575px){
+  .host-dialog{width:100%;max-width:100%;max-height:100dvh;height:100dvh;margin:0;border-radius:0;border:0}
+  .host-sections{grid-template-columns:1fr}
+  .host-dialog dl{grid-template-columns:110px 1fr}
+  .host-section,.host-actions,.host-note{padding-inline:12px}
+}
+@media(pointer:coarse){.host-action{padding:8px 13px}}
