@@ -113,6 +113,21 @@ dialog a{margin:0 16px;font-size:13px}
 #marker-choices{list-style:none;padding:0 16px;margin:0}
 #marker-choices button{color:var(--cyan);text-align:left;overflow-wrap:anywhere}
 dialog dl[hidden]{display:none}
+.threats{margin-top:15px}
+.threats .section-head{flex-wrap:wrap;align-items:flex-start}
+.threats .section-head .muted{display:block}
+.threat-actions{display:flex;flex-wrap:wrap;gap:6px}
+.threat-actions button,.threat-actions a,.copy-ip{border:1px solid #325062;background:#0b1c2a;border-radius:6px;padding:5px 11px;font-size:13px;font-weight:600;color:var(--text);text-decoration:none}
+.threat-actions button:hover,.threat-actions a:hover,.copy-ip:hover{background:#203644}
+.copy-ip{padding:1px 7px;font-size:11px;margin-left:8px;vertical-align:1px}
+.copy-status{min-height:18px;padding:0 16px}
+.threat-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,275px);gap:14px;align-items:start;padding-bottom:12px}
+.threat-side{display:grid;gap:10px;padding-right:14px}
+.threat-side .ranking{padding:0}
+.threats td.num{font-variant-numeric:tabular-nums}
+.threats td small{display:block;color:var(--muted);font-size:11px;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:850px){.threat-grid{grid-template-columns:1fr}.threat-side{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 16px}}
+@media(max-width:575px){.threat-side{grid-template-columns:1fr;padding:0 12px}.copy-status{padding:0 12px}}
 
 .devices{margin-top:14px;padding-bottom:6px}
 .device-list{list-style:none;margin:0;padding:0 16px}
