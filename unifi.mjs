@@ -60,6 +60,7 @@ function readCef(line) {
   const sentence = fields.msg?.match(/^(.+?) was (?:blocked from accessing|allowed to access) (\S+?)\s+by\s+(?:the\s+)?(.+?)\.?$/i);
   const intrusion = fields.msg?.match(/attempt from ([\da-f:.]+) to ([\da-f:.]+) has been detected and blocked/i);
   const address = (...values) => values.find(value => isIP(value ?? ''));
+  const named = value => value && !isIP(value) ? value : undefined;
   const policy = fields.UNIFIfirewallPolicy ?? fields.UNIFIpolicyName ?? sentence?.[3]?.replace(/\s+Firewall Policy$/i, '');
   return {
     source: address(fields.src, fields.UNIFIsrcIp, fields.UNIFIsrcClientIp, sentence?.[1], intrusion?.[1]),
@@ -72,6 +73,11 @@ function readCef(line) {
     directionHint: /^incoming$/i.test(fields.UNIFIdirection ?? '') ? 'inbound' :
       /^outgoing$/i.test(fields.UNIFIdirection ?? '') ? 'outbound' : null,
     interface: fields.deviceInboundInterface,
+    // UniFi names known clients; the prose uses the name instead of the address when it has one.
+    sourceName: fields.UNIFIsrcClientAlias ?? fields.UNIFIsrcClientHostname ?? named(sentence?.[1]) ??
+      (fields.UNIFIclientIp && fields.UNIFIclientIp === fields.src ? fields.UNIFIclientAlias ?? fields.UNIFIclientHostname : undefined),
+    destinationName: fields.UNIFIdstClientAlias ?? fields.UNIFIdstClientHostname ?? named(sentence?.[2]) ??
+      (fields.UNIFIclientIp && fields.UNIFIclientIp === fields.dst ? fields.UNIFIclientAlias ?? fields.UNIFIclientHostname : undefined),
     cef: true,
   };
 }
@@ -118,6 +124,7 @@ export function classifyFlow(event, { excluded, destinations, wanInterfaces }) {
   const outbound = destinationPublic && (outgoing || sourceLocal || localAddress(event.natSource));
   if (inbound === outbound) return null;
   const peer = inbound ? event.source : event.destination;
+  const deviceName = (inbound ? event.destinationName : event.sourceName)?.trim();
   if (excluded(peer) || destinations(peer)) return null;
   return {
     source: event.source,
@@ -129,6 +136,7 @@ export function classifyFlow(event, { excluded, destinations, wanInterfaces }) {
     port: event.port,
     kind: event.kind,
     label: event.label?.slice(0, 180) ?? null,
+    ...(deviceName ? { device: deviceName.slice(0, 80) } : {}),
   };
 }
 

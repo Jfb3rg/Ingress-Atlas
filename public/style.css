@@ -113,3 +113,22 @@ dialog a{margin:0 16px;font-size:13px}
 #marker-choices{list-style:none;padding:0 16px;margin:0}
 #marker-choices button{color:var(--cyan);text-align:left;overflow-wrap:anywhere}
 dialog dl[hidden]{display:none}
+
+.devices{margin-top:14px;padding-bottom:6px}
+.device-list{list-style:none;margin:0;padding:0 16px}
+.device{padding:10px 0;border-top:1px solid var(--line)}
+.device-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(60px,180px) auto;align-items:center;gap:12px}
+.device-name{min-width:0}
+.device-name strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.device-numbers{font-size:12px;color:var(--muted);text-align:right}
+.device-blocked{display:block;color:var(--orange)}
+.device progress{width:100%}
+.country-chips{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0;padding:0;font-size:12px}
+.country-chips li{padding:2px 9px;border:1px solid var(--line);border-radius:999px;background:var(--base)}
+.country-chips li b{font-weight:600;color:var(--cyan)}
+.country-chips li.has-blocked b{color:var(--orange)}
+.country-chips li:has(.chip-more){padding:0;border:0;background:none}
+.chip-more{font-size:12px;padding:2px 9px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--muted)}
+.device-hint{font-size:12px;padding:8px 16px 4px;margin:0}
+.device-cell{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:575px){.device-list{padding:0 12px}.device-head{grid-template-columns:minmax(0,1fr) auto}.device progress{display:none}.device-hint{padding-inline:12px}}
