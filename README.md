@@ -36,6 +36,23 @@ Om du uppdaterar en redan installerad container, välj **Docker → Ingress-Atla
 
 Under kartan listas de externa adresser, länder och portar som gett IPS-larm eller blockerats under vald period. Adresser med flest IPS-larm står först. **Kopiera** bredvid en adress kopierar den, och **Kopiera blocklista** kopierar alla adresser i perioden, en per rad (eller med komma). Samma lista finns som text på `/api/blocklist.txt?period=24h` (perioder: `15m`, `1h`, `24h`, `7d`, `14d`, `30d`), till exempel för en IP-grupp i UniFi eller ett skript.
 
+## Pushaviseringar till mobilen
+
+Appen kan skicka en avisering till din telefon via [ntfy](https://ntfy.sh), en gratis app för iPhone och Android. Det är av tills du fyller i ett ämne.
+
+1. Installera **ntfy** från App Store eller Google Play.
+2. Hitta på ett långt, svårgissat ämnesnamn, till exempel `atlas-k7Pq2xR9mW`. Ämnet fungerar som ett lösenord: den som känner till det kan läsa dina aviseringar.
+3. Tryck på **+** i ntfy-appen, skriv in ämnet och tryck **Subscribe**. Låt servern vara `ntfy.sh`.
+4. I Unraid: **Docker → Ingress-Atlas → Edit**, fyll i samma namn i **ntfy-ämne (pushaviseringar)** och tryck **Apply**.
+5. Efter omstarten kommer aviseringen **Ingress Atlas är igång**. Då fungerar det. `/health` visar under `notifications` hur många som skickats och eventuellt senaste fel.
+
+Du får en avisering när:
+
+- **ett IPS-larm** kommer in från UniFi (signatur, adress, land och mål), och
+- **samma adress försöker många gånger på kort tid**: som standard 20 blockerade försök eller IPS-larm inom 10 minuter.
+
+För att det aldrig ska bli spam skickas samma larm från samma adress högst en gång i timmen, och totalt högst 10 aviseringar per timme. Larm som hålls tillbaka räknas och nämns i nästa avisering. Gränserna ändras under **Advanced View** (`NOTIFY_SCAN_COUNT`, `NOTIFY_SCAN_MINUTES`, `NOTIFY_COOLDOWN_MINUTES`, `NOTIFY_MAX_PER_HOUR`). Kör du en egen ntfy-server, ange den i `NTFY_URL` och vid behov en token i `NTFY_TOKEN`. Inga aviseringar skickas i demoläget.
+
 ## Docker Compose
 
 Compose är ett alternativ till Unraid-mallen. Kopiera `compose.yaml` och `.env.example` från repot till samma katalog.
