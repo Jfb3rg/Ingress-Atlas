@@ -12,6 +12,7 @@
   <script src="/theme.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/toplists.js"></script>
+  <script defer src="/host.js"></script>
 </head>
 <body>
   <header class="top">
@@ -123,6 +124,29 @@
     <ul id="marker-choices" hidden></ul>
     <dl id="detail-items"></dl>
     <a id="abuse-link" target="_blank" rel="noopener noreferrer">Öppna i AbuseIPDB ↗</a>
+  </dialog>
+  <dialog id="host" class="host-dialog" aria-labelledby="host-title">
+    <div class="host-inner">
+      <div class="section-head host-head">
+        <button type="button" id="host-back" class="host-back" aria-label="Tillbaka" hidden>‹</button>
+        <div class="host-heading"><h2 id="host-title">Adress</h2><span id="host-subtitle" class="muted"></span></div>
+        <form method="dialog"><button aria-label="Stäng">Stäng</button></form>
+      </div>
+      <p id="host-error" class="empty" hidden>Kunde inte hämta uppgifter om adressen. Försök igen om en stund.</p>
+      <div id="host-body" hidden>
+        <div id="host-actions" class="host-actions"></div>
+        <p id="host-status" class="copy-status muted" role="status" aria-live="polite"></p>
+        <dl id="host-facts"></dl>
+        <section class="host-section host-timeline">
+          <h3>Trafik per dag</h3>
+          <div class="host-legend muted"><span><i class="hostile"></i>Blockerat eller IPS</span><span><i></i>Övrig trafik</span></div>
+          <div id="host-chart"></div>
+          <p id="host-tip" class="host-tip" aria-live="polite"></p>
+        </section>
+        <div id="host-sections" class="host-sections"></div>
+        <p id="host-note" class="host-note muted"></p>
+      </div>
+    </div>
   </dialog>
 </body>
 </html>

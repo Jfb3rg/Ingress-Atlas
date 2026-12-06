@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { localSide } from './devices.mjs';
 
 const hour = 3_600_000;
 const columns = 'ts, source, destination, protocol, port, kind, label, country, city, network, lon, lat, action, direction, peer';
@@ -26,6 +27,9 @@ export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batc
     database.exec('BEGIN IMMEDIATE; ' + pending.map(([column, definition]) =>
       'ALTER TABLE events ADD COLUMN ' + column + ' ' + definition + ';').join(' ') + ' COMMIT;');
   }
+  // Lookups for one address (the detail view) use the same expressions, so SQLite can use these indexes.
+  database.exec('CREATE INDEX IF NOT EXISTS events_remote ON events(COALESCE(peer, source), ts);' +
+    'CREATE INDEX IF NOT EXISTS events_local ON events((' + localSide + '), ts);');
 
   const insert = database.prepare('INSERT INTO events (' + columns + ', hits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const removeOld = database.prepare('DELETE FROM events WHERE ts < ?');

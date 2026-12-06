@@ -349,8 +349,9 @@ function renderRanking(id, records) {
     meter.value = count;
     meter.max = records[0].count;
     meter.setAttribute('aria-hidden', 'true');
-    const title = element('span', id === 'country' ? countries.of(label) : label);
-    title.title = network ? label + ' · ' + network : title.textContent;
+    const title = element('span', id === 'source' ? undefined : id === 'country' ? countries.of(label) : label);
+    if (id === 'source') title.append(hostButton(label));
+    title.title = network ? label + ' · ' + network : label;
     if (network) title.append(element('small', network, 'network-name'));
     item.append(title, meter, element('span', format.format(count)));
     return item;
@@ -361,6 +362,12 @@ function place(event) {
   return [event.city, event.country ? countries.of(event.country) : null].filter(Boolean).join(', ') || '—';
 }
 
+function detailValue(node) {
+  const value = element('dd');
+  value.append(node);
+  return value;
+}
+
 function showEvent(event, demo) {
   get('detail-title').textContent = 'Händelse';
   get('marker-choices').hidden = true;
@@ -369,21 +376,21 @@ function showEvent(event, demo) {
     'Tid': event.hits > 1 ? 'Timmen från ' + new Date(event.ts).toLocaleString('sv-SE') :
       new Date(event.ts).toLocaleString('sv-SE'),
     'Antal flöden': event.hits > 1 ? format.format(event.hits) : null,
-    'Enhet': event.deviceName ? event.deviceName + ' (' + event.local + ')' : event.local,
+    'Enhet': event.local ? hostButton(event.local, event.deviceName ? event.deviceName + ' (' + event.local + ')' : event.local) : null,
     'Källa': event.source,
     'Destination': event.destination,
     'Geolokalisering': place(event),
     'Nätägare': event.network,
     'Protokoll': event.protocol,
     'Destinationsport': event.port,
-    'Extern IP': event.remote,
+    'Extern IP': event.remote ? hostButton(event.remote) : null,
     'Riktning': directions[event.direction],
     'Status': actions[event.action],
     'Källa för händelsen': event.kind === 'flow' ? 'IPFIX (urval)' : event.kind === 'ips' ? 'IPS' : 'Brandvägg',
     'Regel/signatur': event.label,
   }).filter(([label, value]) => label !== 'Antal flöden' || value !== null);
   get('detail-items').replaceChildren(...items.flatMap(([label, value]) => [
-    element('dt', label), element('dd', value ?? '—'),
+    element('dt', label), value instanceof Node ? detailValue(value) : element('dd', value ?? '—'),
   ]));
   const link = get('abuse-link');
   link.hidden = demo;
@@ -499,14 +506,17 @@ function render(data) {
   list.dataset.events = signature;
   list.replaceChildren(...data.events.map(event => {
     const row = element('tr');
-    const ip = element('button', event.remote);
-    ip.type = 'button';
-    ip.addEventListener('click', () => showEvent(event, data.demo));
     const cell = element('td');
-    cell.append(ip);
+    cell.append(hostButton(event.remote));
     if (event.network) cell.append(element('small', event.network, 'network-name'));
-    const time = period.endsWith('d') ? stamp.format(event.ts) : clock.format(event.ts);
-    row.append(element('td', time), deviceCell(event), cell, element('td', place(event)),
+    // The time opens the single event; addresses and devices open their detail view.
+    const time = element('button', period.endsWith('d') ? stamp.format(event.ts) : clock.format(event.ts), 'event-time');
+    time.type = 'button';
+    time.title = 'Visa händelsen';
+    time.addEventListener('click', () => showEvent(event, data.demo));
+    const timeCell = element('td');
+    timeCell.append(time);
+    row.append(timeCell, deviceCell(event), cell, element('td', place(event)),
       element('td', event.port ?? '—'), element('td', directions[event.direction]),
       element('td', event.kind === 'ips' ? (event.action === 'allowed' ? 'IPS-larm' : 'IPS-blockerat') : actions[event.action], 'kind ' + event.kind + ' ' + event.action));
     // Phones show each row as a small card; the column names come along as labels.
@@ -516,9 +526,20 @@ function render(data) {
 }
 
 function deviceCell(event) {
-  const cell = element('td', event.deviceName ?? event.local ?? '—', 'device-cell');
-  if (event.deviceName) cell.title = event.local;
+  const cell = element('td', event.local ? undefined : '—', 'device-cell');
+  if (!event.local) return cell;
+  const button = hostButton(event.local, event.deviceName ?? event.local);
+  if (event.deviceName) button.title = event.local;
+  cell.append(button);
   return cell;
+}
+
+// public/host.js opens the detail view for any element with data-host.
+function hostButton(ip, text = ip) {
+  const button = element('button', text, 'host-link');
+  button.type = 'button';
+  button.dataset.host = ip;
+  return button;
 }
 
 const openDevices = new Set();
@@ -533,7 +554,8 @@ function renderDevices(list) {
   target.replaceChildren(...list.map(device => {
     const item = element('li', undefined, 'device');
     const head = element('div', undefined, 'device-head');
-    const title = element('strong', device.name ?? device.ip);
+    const title = element('strong');
+    title.append(hostButton(device.ip, device.name ?? device.ip));
     title.title = device.ip;
     const who = element('div', undefined, 'device-name');
     who.append(title, element('small', device.name ? device.ip : 'Namnlös enhet', 'network-name'));

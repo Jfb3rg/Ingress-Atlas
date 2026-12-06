@@ -92,11 +92,11 @@
     get('attackers').replaceChildren(...rows.map(row => {
       const tr = element('tr');
       const ip = element('td');
-      const link = element('a', row.address);
-      link.href = 'https://www.abuseipdb.com/check/' + encodeURIComponent(row.address);
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.title = 'Öppna i AbuseIPDB';
+      // Opens the detail view (public/host.js), which also links to AbuseIPDB and Shodan.
+      const link = element('button', row.address, 'host-link');
+      link.type = 'button';
+      link.dataset.host = row.address;
+      link.title = 'Visa detaljer';
       const button = element('button', 'Kopiera', 'copy-ip');
       button.type = 'button';
       button.setAttribute('aria-label', 'Kopiera ' + row.address);
