@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { classifyFlow, ipList, parseUniFi } from './unifi.mjs';
 import { ipfixDecoder } from './ipfix.mjs';
 import { openStore } from './store.mjs';
-import { unifiPoller } from './unifi-api.mjs';
+import { seenTable, unifiPoller } from './unifi-api.mjs';
 import { createToplists } from './toplists.mjs';
 import { openDevices } from './devices.mjs';
 import { createNotifier, notifyConfig } from './notify.mjs';
@@ -259,6 +259,8 @@ if (!demo && unifiKey) {
     apiKey: unifiKey,
     site: env.UNIFI_SITE?.trim() || 'default',
     verifyTls: env.UNIFI_VERIFY_TLS === '1',
+    backfillMs: Math.min(days, 7) * 86_400_000,
+    seen: seenTable(database, days),
     onEvent(raw, ts, hits) {
       const event = classifyFlow(raw, options);
       if (!event) return false;

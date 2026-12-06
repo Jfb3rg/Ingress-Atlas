@@ -96,7 +96,8 @@ export function readFlowRow(row) {
       port: port(destination.port ?? row.dst_port),
       kind: ips ? 'ips' : 'firewall',
       action: 'blocked',
-      label: name ? name + (risk && risk !== 'low' && risk !== 'none' ? ' (risk ' + risk + ')' : '') : 'UniFi Flows',
+      label: row.ips?.signature ? String(row.ips.signature) :
+        name ? name + (risk && risk !== 'low' && risk !== 'none' ? ' (risk ' + risk + ')' : '') : 'UniFi Flows',
       directionHint: /^(incoming|inbound|in|ingress)$/.test(direction) ? 'inbound' :
         /^(outgoing|outbound|out|egress)$/.test(direction) ? 'outbound' : guess,
       cef: true,
@@ -104,18 +105,45 @@ export function readFlowRow(row) {
   };
 }
 
+// Remembers how many hits were already stored per flow id. The default lives in memory; seenTable keeps it across restarts.
+function memorySeen() {
+  const map = new Map();
+  return {
+    get: id => map.get(id),
+    set(id, hits) {
+      map.delete(id);
+      map.set(id, hits);
+      while (map.size > 50_000) map.delete(map.keys().next().value);
+    },
+  };
+}
+
+export function seenTable(database, retentionDays) {
+  database.exec('CREATE TABLE IF NOT EXISTS unifi_flows (id TEXT PRIMARY KEY, hits INTEGER NOT NULL, ts INTEGER NOT NULL)');
+  const read = database.prepare('SELECT hits FROM unifi_flows WHERE id = ?');
+  const write = database.prepare('INSERT INTO unifi_flows (id, hits, ts) VALUES (?, ?, ?) ' +
+    'ON CONFLICT(id) DO UPDATE SET hits = excluded.hits, ts = excluded.ts');
+  const prune = database.prepare('DELETE FROM unifi_flows WHERE ts < ?');
+  return {
+    get: id => read.get(id)?.hits,
+    set: (id, hits, ts = Date.now()) => write.run(id, hits, ts),
+    prune: (now = Date.now()) => prune.run(now - retentionDays * 86_400_000),
+  };
+}
+
 // Polls the controller and hands every newly blocked flow (or a flow whose count has grown) to onEvent.
+// The controller returns a limited number of rows per request and may ignore paging, so a window that comes back
+// full is split in two until every part fits.
 export function unifiPoller({ url, apiKey, site = 'default', verifyTls = false, timeoutMs = 15_000,
-  pageSize = 500, maxPages = 10, overlapMs = 120_000, backfillMs = 86_400_000, filter = null, onEvent }) {
+  pageSize = 500, maxPages = 20, fullAt = 50, minWindowMs = 30_000, chunkMs = 6 * 3_600_000,
+  overlapMs = 120_000, backfillMs = 7 * 86_400_000, seen = memorySeen(), onEvent }) {
   const base = new URL(url);
   if (!/^https?:$/.test(base.protocol)) throw new Error('UNIFI_URL måste börja med https://');
   const endpoint = new URL('/proxy/network/v2/api/site/' + encodeURIComponent(site) + '/traffic-flows', base);
-  // Remembers the count already stored for each flow id, so a flow seen again only adds its new hits.
-  const seen = new Map();
   let since = null;
   const status = {
-    enabled: true, lastPoll: null, lastOk: null, lastError: null, polls: 0, rows: 0, lastRows: 0, blockedRows: 0,
-    blocked: 0, skipped: 0, sample: null, skippedSample: null, shape: null,
+    enabled: true, lastPoll: null, lastOk: null, lastError: null, polls: 0, requests: 0, rows: 0, lastRows: 0,
+    blockedRows: 0, blocked: 0, skipped: 0, splits: 0, sample: null, skippedSample: null, shape: null,
   };
 
   function rowsOf(document) {
@@ -125,59 +153,69 @@ export function unifiPoller({ url, apiKey, site = 'default', verifyTls = false, 
     status.shape = document && typeof document === 'object' ? Object.keys(document).slice(0, 20) : typeof document;
     return [];
   }
-  async function fetchRows(from, now, page, filtered) {
-    const document = await post(endpoint, {
-      timestampFrom: from, timestampTo: now, pageNumber: page, pageSize, search_text: '',
-      action: filtered ? ['blocked'] : [], direction: [], protocol: [], policy: [], policy_type: [],
-    }, { apiKey, verifyTls, timeoutMs });
-    return { document, list: rowsOf(document) };
+
+  // Stores the rows not seen before; returns how many were new.
+  function take(list, now) {
+    let fresh = 0;
+    for (const row of list) {
+      status.rows++;
+      status.sample ??= row;
+      const flow = readFlowRow(row);
+      if (!flow) continue;
+      status.blockedRows++;
+      const key = flow.id ?? JSON.stringify([flow.time, flow.event.source, flow.event.destination, flow.event.port]);
+      const before = seen.get(key) ?? 0;
+      const added = flow.hits - before;
+      if (added <= 0) continue;
+      fresh++;
+      seen.set(key, flow.hits, now);
+      // A flow seen before has grown since then, so its new hits belong to now.
+      const time = before ? now : Math.min(now, flow.time ?? now);
+      if (onEvent(flow.event, time, added)) status.blocked += added;
+      else {
+        status.skipped++;
+        status.skippedSample = row;
+      }
+    }
+    return fresh;
+  }
+
+  async function collect(from, to, now) {
+    let rows = 0;
+    let full = false;
+    for (let page = 0; page < maxPages; page++) {
+      status.requests++;
+      const document = await post(endpoint, {
+        timestampFrom: from, timestampTo: to, pageNumber: page, pageSize, search_text: '',
+        action: ['blocked'], direction: [], protocol: [], policy: [], policy_type: [],
+      }, { apiKey, verifyTls, timeoutMs });
+      const list = rowsOf(document);
+      rows += list.length;
+      const fresh = take(list, now);
+      full = list.length >= Math.min(fullAt, pageSize);
+      if (!fresh || !list.length || document?.has_next === false || (document?.has_next === undefined && !full)) break;
+      full = false;
+    }
+    if (full && to - from > minWindowMs) {
+      status.splits++;
+      const middle = Math.floor((from + to) / 2);
+      return rows + await collect(from, middle, now) + await collect(middle, to, now);
+    }
+    return rows;
   }
 
   async function poll(now = Date.now()) {
     status.polls++;
     status.lastPoll = now;
-    const from = since == null ? now - backfillMs : since - overlapMs;
-    let rows = 0;
+    const start = since == null ? now - backfillMs : since - overlapMs;
     try {
-      // If the blocked filter is spelled differently in this release, fetch everything and filter here.
-      let filtered = filter !== false;
-      for (let page = 0; page < maxPages; page++) {
-        let { document, list } = await fetchRows(from, now, page, filtered);
-        if (page === 0 && filtered && !list.length && filter === null) {
-          ({ document, list } = await fetchRows(from, now, page, false));
-          if (list.length) filtered = false;
-        }
-        let fresh = 0;
-        for (const row of list) {
-          rows++;
-          status.sample ??= row;
-          const flow = readFlowRow(row);
-          if (!flow) continue;
-          status.blockedRows++;
-          const key = flow.id ?? JSON.stringify([flow.time, flow.event.source, flow.event.destination, flow.event.port]);
-          const before = seen.get(key) ?? 0;
-          const added = flow.hits - before;
-          seen.delete(key);
-          seen.set(key, Math.max(flow.hits, before));
-          if (added <= 0) continue;
-          fresh++;
-          // A flow seen before has grown since the last poll, so its new hits belong to now.
-          const time = before ? now : Math.min(now, flow.time ?? now);
-          if (onEvent(flow.event, time, added)) status.blocked += added;
-          else {
-            status.skipped++;
-            status.skippedSample = row;
-          }
-        }
-        while (seen.size > 50_000) seen.delete(seen.keys().next().value);
-        // Some releases ignore paging and return the same rows again; stop as soon as a page adds nothing.
-        if (!fresh || !(document?.has_next ?? list.length >= pageSize)) break;
-      }
+      let rows = 0;
+      for (let from = start; from < now; from += chunkMs) rows += await collect(from, Math.min(now, from + chunkMs), now);
       since = now;
-      status.rows += rows;
       status.lastRows = rows;
       status.lastOk = Date.now();
       status.lastError = null;
+      seen.prune?.(now);
     } catch (error) {
       status.lastError = error.message;
     }

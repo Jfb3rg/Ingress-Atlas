@@ -34,7 +34,7 @@ Om du uppdaterar en redan installerad container, välj **Docker → Ingress-Atla
 
 ## Hämta blockeringar direkt från UniFi (rekommenderas)
 
-Syslog och NetFlow från UCG Fiber säger sällan om trafik blockerades. UniFi själv vet det och visar det under **Insights → Flows**. Med en API-nyckel hämtar appen de blockerade flödena därifrån varje minut och visar dem som **Blockerat**, med antal träffar och regelnamn.
+Syslog och NetFlow från UCG Fiber säger sällan om trafik blockerades. UniFi själv vet det och visar det under **Insights → Flows**. Med en API-nyckel hämtar appen de blockerade flödena därifrån varje minut och visar dem som **Blockerat**, med antal träffar och regelnamn eller IPS-signatur. Vid start hämtas upp till sju dagar bakåt, och samma flöde räknas aldrig två gånger, inte heller efter en omstart.
 
 1. Öppna **Network** på UCG Fiber, klicka på kugghjulet för **Settings** och gå till **Control Plane → Integrations**.
 2. Klicka **Create API Key**, ge den ett namn som *Ingress Atlas* och kopiera nyckeln. Den visas bara en gång.
