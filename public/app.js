@@ -438,7 +438,10 @@ function render(data) {
   const api = data.unifiApi;
   if (api?.enabled) {
     note.push(api.lastError ? 'UniFi API: ' + api.lastError : api.lastOk
-      ? 'UniFi API hämtat ' + stamp.format(api.lastOk) : 'Ansluter till UniFi API…');
+      ? 'UniFi API hämtat ' + stamp.format(api.lastOk) + ' (' + format.format(api.blocked) + ' blockeringar sedan start)'
+      : 'Ansluter till UniFi API…');
+  } else if (api && !data.demo) {
+    note.push('UniFi API är av. Lägg till variabeln UNIFI_API_KEY i Unraid för att se UniFis blockeringar.');
   }
   if (Number.parseInt(period, 10) > data.retentionDays && period.endsWith('d')) {
     note.push('Containern sparar ' + data.retentionDays + ' dagar. Ändra lagringstiden i Unraid för längre historik.');

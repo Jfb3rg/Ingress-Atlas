@@ -275,7 +275,7 @@ if (!demo && unifiKey) {
 }
 function unifiStatus() {
   if (!unifiApi) return { enabled: false };
-  const { sample, ...status } = unifiApi.status;
+  const { sample, skippedSample, ...status } = unifiApi.status;
   return status;
 }
 const day = 86_400_000;
@@ -350,7 +350,9 @@ createServer((request, response) => {
   }
   if (url.pathname === '/debug/syslog') return json(response, { received, stored, unparsed });
   // One raw row from the controller shows which fields this UniFi release sends.
-  if (url.pathname === '/debug/unifi') return json(response, { ...unifiStatus(), sample: unifiApi?.status.sample ?? null });
+  if (url.pathname === '/debug/unifi') return json(response, {
+    ...unifiStatus(), sample: unifiApi?.status.sample ?? null, skippedSample: unifiApi?.status.skippedSample ?? null,
+  });
   if (url.pathname === '/api/overview') {
     const period = url.searchParams.get('period') ?? '15m';
     const action = url.searchParams.get('action') ?? 'all';
