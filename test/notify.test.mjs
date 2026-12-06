@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createNotifier, notifyConfig } from '../notify.mjs';
+import { cleanTopic, createNotifier, notifyConfig, safeNotifyConfig } from '../notify.mjs';
 
 const minute = 60_000;
 
@@ -27,7 +27,39 @@ test('aviseringar är av utan NTFY_TOPIC', () => {
   assert.equal(notifier.status.enabled, false);
 });
 
-test('ogiltiga inställningar stoppar starten med ett tydligt fel', () => {
+test('ämnet tvättas från osynliga tecken, typografiska streck och citattecken', () => {
+  assert.equal(cleanTopic(' atlas\u2013johan-x7k29q\u200B '), 'atlas-johan-x7k29q');
+  assert.equal(cleanTopic('"atlas-johan-x7k29q"'), 'atlas-johan-x7k29q');
+  assert.equal(notifyConfig({ NTFY_TOPIC: '\uFEFFatlas-johan-x7k29q' }).topic, 'atlas-johan-x7k29q');
+  assert.equal(notifyConfig({ NTFY_TOPIC: 'atlas-johan-x7k29q', NTFY_URL: '' }).server, 'https://ntfy.sh');
+});
+
+test('ett felaktigt ämne stänger bara av aviseringar och syns i status', () => {
+  const logged = [];
+  const { config, error } = safeNotifyConfig({ NTFY_TOPIC: 'atlas-åäö' }, line => logged.push(line));
+  assert.equal(config, null);
+  assert.match(error, /NTFY_TOPIC/);
+  assert.match(logged[0], /avstängda/);
+  const notifier = createNotifier(config, { error });
+  assert.equal(notifier.status.enabled, false);
+  assert.match(notifier.status.lastError, /NTFY_TOPIC/);
+});
+
+test('ett send som kastar direkt eller nätverksfel kraschar aldrig', async () => {
+  const errors = [];
+  for (const send of [
+    () => { throw new TypeError('trasig header'); },
+    async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); },
+    async () => undefined,
+  ]) {
+    const notifier = createNotifier(notifyConfig({ NTFY_TOPIC: 'x' }), { send, log() {} });
+    assert.equal(await notifier.notify({ title: 't', message: 'm' }), false);
+    errors.push(notifier.status.lastError);
+  }
+  assert.deepEqual(errors, ['trasig header', 'ENOTFOUND', 'ntfy svarade inget']);
+});
+
+test('ogiltiga inställningar ger ett tydligt fel', () => {
   assert.throws(() => notifyConfig({ NTFY_TOPIC: 'har mellanslag' }), /NTFY_TOPIC/);
   assert.throws(() => notifyConfig({ NTFY_TOPIC: 'ok', NTFY_URL: 'ftp://x' }), /NTFY_URL/);
   assert.throws(() => notifyConfig({ NTFY_TOPIC: 'ok', NOTIFY_MAX_PER_HOUR: '0' }), /NOTIFY_MAX_PER_HOUR/);
@@ -39,6 +71,8 @@ test('IPS-larm skickas till ntfy med svensk text, plats och token', async () => 
   await settle();
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url, 'https://ntfy.example.org');
+  // ntfy's JSON publish: POST to the server root with the topic in the body.
+  assert.equal(sent[0].body.topic, 'atlas-test');
   assert.equal(sent[0].headers.Authorization, 'Bearer tk_abc');
   assert.equal(sent[0].body.topic, 'atlas-test');
   assert.equal(sent[0].body.title, 'IPS-larm: ET SCAN Suspicious inbound');

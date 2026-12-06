@@ -11,11 +11,24 @@ function whole(value, fallback, min, max, name) {
   return number;
 }
 
+// Text copied from a phone or chat often carries invisible characters, typographic dashes or quotes.
+// Clean those up so a name that looks right also works.
+export function cleanTopic(value) {
+  return String(value ?? '')
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .trim()
+    .replace(/^["'\u201C\u201D\u2018\u2019]+|["'\u201C\u201D\u2018\u2019]+$/g, '')
+    .trim();
+}
+
 export function notifyConfig(env) {
-  const topic = (env.NTFY_TOPIC ?? '').trim();
+  const topic = cleanTopic(env.NTFY_TOPIC);
   if (!topic) return null;
-  if (!/^[\w-]{1,64}$/.test(topic)) throw new Error('NTFY_TOPIC får bara innehålla bokstäver a–z, siffror, - och _ (högst 64 tecken).');
-  const server = (env.NTFY_URL || 'https://ntfy.sh').trim().replace(/\/+$/, '');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(topic)) {
+    throw new Error('NTFY_TOPIC får bara innehålla bokstäver a–z (utan å, ä, ö), siffror, - och _ (högst 64 tecken).');
+  }
+  const server = (env.NTFY_URL || 'https://ntfy.sh').trim().replace(/\/+$/, '') || 'https://ntfy.sh';
   let url;
   try {
     url = new URL(server);
@@ -57,8 +70,18 @@ function remember(map, key, value, limit = 5000) {
   if (map.size > limit) map.delete(map.keys().next().value);
 }
 
-export function createNotifier(config, { send = fetch, now = Date.now, log = console.error } = {}) {
-  const status = { enabled: Boolean(config), sent: 0, suppressed: 0, failed: 0, lastSent: null, lastError: null };
+// Like notifyConfig, but a bad setting turns notifications off with a logged error instead of stopping the app.
+export function safeNotifyConfig(env, log = console.error) {
+  try {
+    return { config: notifyConfig(env), error: null };
+  } catch (error) {
+    log('Pushaviseringar är avstängda: ' + error.message);
+    return { config: null, error: error.message };
+  }
+}
+
+export function createNotifier(config, { send = fetch, now = Date.now, log = console.error, error = null } = {}) {
+  const status = { enabled: Boolean(config), sent: 0, suppressed: 0, failed: 0, lastSent: null, lastError: error };
   if (!config) return { observe() {}, notify: async () => false, status };
 
   const recentSends = [];
@@ -66,6 +89,7 @@ export function createNotifier(config, { send = fetch, now = Date.now, log = con
   const scans = new Map();
   let held = 0;
 
+  // Async so even a synchronous throw from send becomes a handled rejection.
   async function post(message) {
     const response = await send(config.server, {
       method: 'POST',
@@ -73,7 +97,7 @@ export function createNotifier(config, { send = fetch, now = Date.now, log = con
       body: JSON.stringify({ topic: config.topic, ...message }),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) throw new Error('ntfy svarade ' + response.status);
+    if (!response?.ok) throw new Error('ntfy svarade ' + (response?.status ?? 'inget'));
   }
 
   // Returns true when a push was queued. A key that alerted within the cooldown, or a full hourly budget, is skipped.
@@ -98,13 +122,23 @@ export function createNotifier(config, { send = fetch, now = Date.now, log = con
       return true;
     }, error => {
       status.failed++;
-      status.lastError = error.message;
-      log('ntfy:', error.message);
+      status.lastError = String(error?.cause?.code ?? error?.message ?? error);
+      try {
+        log('ntfy:', status.lastError);
+      } catch {}
       return false;
     });
   }
 
   function observe(event, geo, time = now()) {
+    try {
+      watch(event, geo, time);
+    } catch (error) {
+      status.lastError = error.message;
+    }
+  }
+
+  function watch(event, geo, time) {
     const remote = event.peer ?? event.source;
     if (event.kind === 'ips' && config.ips) {
       const signature = event.label || 'okänd signatur';

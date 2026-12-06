@@ -291,6 +291,22 @@ describe('databas på disk', () => {
     await server.stop();
     ntfy.close();
   });
+  test('startar även med felaktigt ntfy-ämne eller ntfy-server som inte svarar', async () => {
+    const bad = await realServer(folder(), { NTFY_TOPIC: 'atlas\u2013ä' });
+    let { body } = await bad.get('/health');
+    assert.equal(body.notifications.enabled, false);
+    assert.match(body.notifications.lastError, /NTFY_TOPIC/);
+    await bad.stop();
+    const offline = await realServer(folder(), { NTFY_TOPIC: 'atlas-johan-x7k29q', NTFY_URL: 'http://127.0.0.1:9' });
+    for (let i = 0; i < 50 && !body?.notifications?.failed; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      ({ body } = await offline.get('/health'));
+    }
+    assert.equal(body.notifications.enabled, true);
+    assert.equal(body.notifications.failed, 1);
+    assert.equal(body.ok, true);
+    await offline.stop();
+  });
   test('lär sig enhetsnamn från syslog och läser devices.txt', async () => {
     const probe = createSocket('udp4');
     await new Promise(resolve => probe.bind(0, '127.0.0.1', resolve));
