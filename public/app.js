@@ -28,6 +28,7 @@ let action = choice('action', actionButtons.map(button => button.dataset.action)
 const actions = { blocked: 'Blockerat', allowed: 'Tillåtet', unknown: 'Trafikflöde' };
 const directions = { inbound: 'Inkommande', outbound: 'Utgående' };
 let page = 1;
+const columnNames = [...document.querySelectorAll('.history thead th')].map(th => th.textContent);
 let revision = 0;
 let active = false;
 
@@ -162,18 +163,54 @@ mapView.addEventListener('keydown', event => {
   }
   event.preventDefault();
 });
+// Two fingers on a touch screen zoom the map around the point between them.
+const touches = new Map();
+let pinch;
+
+function pinchState() {
+  const [a, b] = [...touches.values()];
+  return {distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2};
+}
+
+function endTouch(event) {
+  touches.delete(event.pointerId);
+  if (touches.size < 2) pinch = undefined;
+}
+
 mapView.addEventListener('pointerdown', event => {
-  if (view.zoom <= 1 || drag || event.button !== 0 || event.target.closest('.map-marker')) return;
+  if (event.pointerType === 'touch' && !event.target.closest('.map-marker')) {
+    touches.set(event.pointerId, {x:event.clientX, y:event.clientY});
+    if (touches.size === 2) {
+      drag = undefined;
+      mapView.removeAttribute('data-dragging');
+      pinch = {...pinchState(), zoom:view.zoom};
+      for (const id of touches.keys()) {
+        try { mapView.setPointerCapture(id); } catch { /* The finger may already have lifted. */ }
+      }
+      event.preventDefault();
+      return;
+    }
+  }
+  if (view.zoom <= 1 || drag || pinch || event.button !== 0 || event.target.closest('.map-marker')) return;
   const scale = mapView.getScreenCTM().a;
   drag = {id:event.pointerId, x:event.clientX, y:event.clientY, left:view.x, top:view.y, scale};
   mapView.setPointerCapture(event.pointerId);
   mapView.setAttribute('data-dragging', '');
 });
 mapView.addEventListener('pointermove', event => {
+  if (touches.has(event.pointerId)) touches.set(event.pointerId, {x:event.clientX, y:event.clientY});
+  if (pinch && touches.size === 2) {
+    const now = pinchState();
+    const {x, y} = mapPoint(now);
+    zoomMap(pinch.zoom * now.distance / pinch.distance / view.zoom, x, y);
+    return;
+  }
   if (drag?.id !== event.pointerId) return;
   setMapView(view.zoom, drag.left - (event.clientX - drag.x) / drag.scale,
     drag.top - (event.clientY - drag.y) / drag.scale);
 });
+mapView.addEventListener('pointerup', endTouch);
+mapView.addEventListener('pointercancel', endTouch);
 mapView.addEventListener('lostpointercapture', event => {
   if (drag?.id !== event.pointerId) return;
   drag = undefined;
@@ -182,10 +219,23 @@ mapView.addEventListener('lostpointercapture', event => {
 new ResizeObserver(drawCountryLabels).observe(mapView);
 void loadCountryLabels().catch(error => console.warn('Kunde inte läsa kartans landsnamn', error));
 
-function pointColor(event) {
-  if (event.kind === 'ips') return '#c7a6fd';
-  if (event.action === 'allowed') return '#62dfaa';
-  return event.action === 'unknown' ? '#77b7f4' : '#ffa27e';
+// The land shapes are drawn inline (not as an <image>) so CSS can colour them for each theme.
+async function loadWorld() {
+  const response = await fetch('/world.svg');
+  if (!response.ok) return;
+  const file = new DOMParser().parseFromString(await response.text(), 'image/svg+xml');
+  const land = file.querySelector('svg > g');
+  const image = mapView.querySelector('image');
+  if (!land || !image) return;
+  land.setAttribute('class', 'land');
+  land.setAttribute('aria-hidden', 'true');
+  image.replaceWith(document.importNode(land, true));
+}
+void loadWorld().catch(error => console.warn('Kunde inte rita världskartan', error));
+
+// Marker colours live in style.css so they follow the light and dark themes.
+function pointClass(event) {
+  return 'marker-dot ' + (event.kind === 'ips' ? 'ips' : event.action);
 }
 
 function renderMap({home, points, geo, demo}) {
@@ -221,7 +271,7 @@ function renderMap({home, points, geo, demo}) {
 
   if (!homeMarker) {
     const node = svg('g', {'aria-hidden':true});
-    node.append(svg('circle', {r:9, class:'home-marker'}), svg('circle', {r:4.7, fill:'#78f2da'}));
+    node.append(svg('circle', {r:9, class:'home-marker'}), svg('circle', {r:4.7, class:'home-dot'}));
     homeMarker = {x:hx, y:hy, node};
     positionMarker(homeMarker);
     markerLayer.append(node);
@@ -256,7 +306,7 @@ function renderMap({home, points, geo, demo}) {
     dot.setAttribute('aria-label', description);
     dot.querySelector('title').textContent = description;
     const center = dot.querySelector('.marker-dot');
-    center.setAttribute('fill', pointColor(first));
+    center.setAttribute('class', pointClass(first));
     center.setAttribute('r', events.length === 1 ? 3.8 : 5.2);
   }
 
@@ -414,6 +464,8 @@ function render(data) {
     row.append(element('td', time), deviceCell(event), cell, element('td', place(event)),
       element('td', event.port ?? '—'), element('td', directions[event.direction]),
       element('td', event.kind === 'ips' ? (event.action === 'allowed' ? 'IPS-larm' : 'IPS-blockerat') : actions[event.action], 'kind ' + event.kind + ' ' + event.action));
+    // Phones show each row as a small card; the column names come along as labels.
+    for (const [index, td] of [...row.children].entries()) td.dataset.label = columnNames[index] ?? '';
     return row;
   }));
 }
