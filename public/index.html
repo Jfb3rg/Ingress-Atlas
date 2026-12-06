@@ -90,11 +90,17 @@
         </div>
       </div>
     </section>
+    <section class="panel devices" aria-labelledby="devices-title">
+      <header class="section-head"><h2 id="devices-title">Enheter hemma</h2><span id="device-count" class="muted"></span></header>
+      <ul id="devices" class="device-list"></ul>
+      <p class="empty" id="no-devices" hidden>Ingen trafik från dina enheter under den valda perioden.</p>
+      <p class="device-hint muted">Namn hämtas från UniFi-loggen. Enheter utan namn visas med IP-adress; ge dem namn i <code>devices.txt</code> i geo-mappen (appdata/ingress-atlas/geo) eller i variabeln <code>DEVICE_NAMES</code>.</p>
+    </section>
     <section class="panel history">
       <header class="section-head"><h2>Senaste händelser</h2><span id="last-seen" class="muted"></span></header>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Tid</th><th>Extern IP</th><th>Plats</th><th>Port</th><th>Riktning</th><th>Status</th></tr></thead>
+          <thead><tr><th>Tid</th><th>Enhet</th><th>Extern IP</th><th>Plats</th><th>Port</th><th>Riktning</th><th>Status</th></tr></thead>
           <tbody id="events"></tbody>
         </table>
       </div>

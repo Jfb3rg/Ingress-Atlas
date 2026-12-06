@@ -319,6 +319,7 @@ function showEvent(event, demo) {
     'Tid': event.hits > 1 ? 'Timmen från ' + new Date(event.ts).toLocaleString('sv-SE') :
       new Date(event.ts).toLocaleString('sv-SE'),
     'Antal flöden': event.hits > 1 ? format.format(event.hits) : null,
+    'Enhet': event.deviceName ? event.deviceName + ' (' + event.local + ')' : event.local,
     'Källa': event.source,
     'Destination': event.destination,
     'Geolokalisering': place(event),
@@ -410,17 +411,88 @@ function render(data) {
     cell.append(ip);
     if (event.network) cell.append(element('small', event.network, 'network-name'));
     const time = period.endsWith('d') ? stamp.format(event.ts) : clock.format(event.ts);
-    row.append(element('td', time), cell, element('td', place(event)),
+    row.append(element('td', time), deviceCell(event), cell, element('td', place(event)),
       element('td', event.port ?? '—'), element('td', directions[event.direction]),
       element('td', event.kind === 'ips' ? (event.action === 'allowed' ? 'IPS-larm' : 'IPS-blockerat') : actions[event.action], 'kind ' + event.kind + ' ' + event.action));
     return row;
   }));
 }
 
+function deviceCell(event) {
+  const cell = element('td', event.deviceName ?? event.local ?? '—', 'device-cell');
+  if (event.deviceName) cell.title = event.local;
+  return cell;
+}
+
+const openDevices = new Set();
+function renderDevices(list) {
+  const target = get('devices');
+  const signature = JSON.stringify(list) + [...openDevices].join(',');
+  if (target.dataset.signature === signature) return;
+  target.dataset.signature = signature;
+  get('no-devices').hidden = list.length !== 0;
+  get('device-count').textContent = list.length ? format.format(list.length) + (list.length === 1 ? ' enhet' : ' enheter') : '';
+  const top = list[0]?.count ?? 1;
+  target.replaceChildren(...list.map(device => {
+    const item = element('li', undefined, 'device');
+    const head = element('div', undefined, 'device-head');
+    const title = element('strong', device.name ?? device.ip);
+    title.title = device.ip;
+    const who = element('div', undefined, 'device-name');
+    who.append(title, element('small', device.name ? device.ip : 'Namnlös enhet', 'network-name'));
+    const meter = element('progress');
+    meter.value = device.count;
+    meter.max = top;
+    meter.setAttribute('aria-hidden', 'true');
+    const numbers = element('span', format.format(device.count) + ' händelser · ' +
+      format.format(device.countries) + (device.countries === 1 ? ' land' : ' länder'), 'device-numbers');
+    if (device.blocked) numbers.append(element('span', format.format(device.blocked) + ' blockerade', 'device-blocked'));
+    head.append(who, meter, numbers);
+    const expanded = openDevices.has(device.ip);
+    const shown = expanded ? device.countryList : device.countryList.slice(0, 6);
+    const chips = element('ul', undefined, 'country-chips');
+    chips.setAttribute('aria-label', 'Länder för ' + (device.name ?? device.ip));
+    chips.replaceChildren(...shown.map(row => {
+      const chip = element('li', countries.of(row.country) + ' ', row.blocked ? 'has-blocked' : '');
+      chip.append(element('b', format.format(row.count)));
+      chip.title = format.format(row.count) + ' händelser' + (row.blocked ? ', varav ' + format.format(row.blocked) + ' blockerade' : '');
+      return chip;
+    }));
+    if (device.countryList.length > 6) {
+      const more = element('button', expanded ? 'Visa färre' : '+' + format.format(device.countryList.length - 6) + ' till', 'chip-more');
+      more.type = 'button';
+      more.setAttribute('aria-expanded', String(expanded));
+      more.addEventListener('click', () => {
+        if (openDevices.has(device.ip)) openDevices.delete(device.ip);
+        else openDevices.add(device.ip);
+        renderDevices(list);
+      });
+      const wrap = element('li');
+      wrap.append(more);
+      chips.append(wrap);
+    }
+    if (!device.countryList.length) chips.append(element('li', 'Okänt land', 'muted'));
+    item.append(head, chips);
+    return item;
+  }));
+}
+
+async function refreshDevices(requested) {
+  try {
+    const response = await fetch('/api/devices?period=' + period + '&action=' + action, {signal: AbortSignal.timeout(6000)});
+    if (!response.ok) return;
+    const data = await response.json();
+    if (requested === revision) renderDevices(data.devices);
+  } catch {
+    // The overview request reports connection problems.
+  }
+}
+
 async function refresh() {
   if (active) return;
   active = true;
   const requested = revision;
+  void refreshDevices(requested);
   try {
     const response = await fetch('/api/overview?period=' + period + '&action=' + action + '&page=' + page, {signal: AbortSignal.timeout(6000)});
     if (!response.ok) throw new Error('HTTP ' + response.status);

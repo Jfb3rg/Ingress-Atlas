@@ -72,6 +72,15 @@ Om du vill använda **GeoLite2 City** i stället, lägg `GeoLite2-City.mmdb` i m
 
 `HOME_LAT` och `HOME_LON` styr kartans målpunkt. Default är en ungefärlig markör i Sverige. `EXCLUDED_IPS` kan innehålla egna publika IP-adresser eller CIDR, till exempel en VPN-utgång.
 
+## Enheter hemma
+
+Panelen **Enheter hemma** visar vilka länder varje enhet i hemmet har trafik med, och hur mycket av den som blockerades. Namnen hämtas i första hand ur UniFi-loggen (klientens alias eller namnet i meddelandet) och sparas, så att de finns kvar även för IPFIX-flöden från samma IP-adress. Saknas ett namn visas IP-adressen.
+
+Du kan själv namnge enheter, och dina namn går före UniFis:
+
+- Lägg filen `devices.txt` i geo-mappen (på Unraid `/mnt/user/appdata/ingress-atlas/geo`), en enhet per rad, till exempel `192.168.1.20=Johans laptop`. Ändringar läses in inom en halv minut utan omstart.
+- Eller sätt variabeln `DEVICE_NAMES`, till exempel `192.168.1.20=Laptop;192.168.1.31=Mobil`.
+
 ## Vilka loggar som visas
 
 **All trafik** visar de inkommande och utgående internetflöden och brandväggshändelser som UCG exporterar och appen kan tolka. **Blockerat** och **Tillåtet** kräver ett beslut i exporten. NetFlow (IPFIX) säger inte om trafiken släpptes igenom, så de flödena visas som **Trafikflöde**. Flöden enbart mellan interna adresser hoppas över. Riktningen härleds från adresserna, WAN-regeln och vid behov `WAN_INTERFACES` eller `WAN_DESTINATIONS`. För routade publika nät kan du lägga in din WAN-adress eller ditt IPv6-prefix i `WAN_DESTINATIONS`.
