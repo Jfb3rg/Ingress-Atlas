@@ -74,3 +74,33 @@ test('reports a refused key without throwing', async () => {
     server.close();
   }
 });
+
+test('guesses the direction when UniFi leaves it out', () => {
+  const flow = readFlowRow(row('d', 1, { direction: undefined, source: { ip: '45.33.32.156' }, destination: { ip: '81.0.0.1' } }));
+  assert.equal(flow.event.directionHint, 'inbound');
+});
+
+test('falls back to an unfiltered query when the blocked filter returns nothing', async () => {
+  const bodies = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.on('data', chunk => body += chunk);
+    request.on('end', () => {
+      const parsed = JSON.parse(body);
+      bodies.push(parsed);
+      response.end(JSON.stringify({ data: parsed.action.length ? [] : [row('x', 2), row('y', 1, { action: 'allowed' })] }));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let hits = 0;
+  const poller = unifiPoller({ url: 'http://127.0.0.1:' + server.address().port, apiKey: 'k', onEvent: (e, t, h) => (hits += h) > 0 });
+  try {
+    const status = await poller.poll();
+    assert.equal(bodies.length, 2);
+    assert.equal(hits, 2);
+    assert.equal(status.lastRows, 2);
+    assert.equal(status.blockedRows, 1);
+  } finally {
+    server.close();
+  }
+});
