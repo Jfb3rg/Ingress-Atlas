@@ -338,3 +338,41 @@ describe('inställningar', () => {
     assert.match(home.output, /HOME_LON\/HOME_LAT/);
   });
 });
+
+describe('UniFi API', () => {
+  test('sparar blockerade flöden från UniFi som Blockerat', async () => {
+    const { createServer: createHttp } = await import('node:http');
+    const controller = createHttp((request, response) => {
+      request.resume();
+      request.on('end', () => response.end(JSON.stringify({ data: [{
+        id: 'f1', time: Date.now() - 5000, action: 'blocked', direction: 'incoming', protocol: 'TCP', count: 7,
+        source: { ip: '45.33.32.156' }, destination: { ip: '192.168.1.20', port: 22 },
+        policies: [{ type: 'FIREWALL', name: 'Block External' }],
+      }] })));
+    });
+    await new Promise(resolve => controller.listen(0, '127.0.0.1', resolve));
+    const server = await realServer(folder(), {
+      UNIFI_API_KEY: 'nyckel', UNIFI_URL: 'http://127.0.0.1:' + controller.address().port,
+    });
+    try {
+      let health;
+      for (let i = 0; i < 50; i++) {
+        health = (await server.get('/health')).body;
+        if (health.unifiApi.lastOk) break;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.equal(health.unifiApi.enabled, true);
+      assert.equal(health.unifiApi.blocked, 7);
+      const { body } = await server.get('/api/overview?period=1h&action=blocked');
+      assert.equal(body.totals.blocked, 7);
+      assert.equal(body.events[0].remote, '45.33.32.156');
+      assert.equal(body.events[0].label, 'Block External');
+      const debug = (await server.get('/debug/unifi')).body;
+      assert.equal(debug.sample.id, 'f1');
+      assert.equal(JSON.stringify(debug).includes('nyckel'), false);
+    } finally {
+      await server.stop();
+      controller.close();
+    }
+  });
+});

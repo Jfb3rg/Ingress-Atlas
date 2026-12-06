@@ -32,6 +32,18 @@ Om du uppdaterar en redan installerad container, välj **Docker → Ingress-Atla
 4. För bredare trafikvisning, aktivera **NetFlow (IPFIX)** på samma **CyberSecure → Traffic Logging**-sida. Ange Unraids LAN-IP och port **2055** som standard. UCG Fiber skickar ett urval av flöden. Syslog används fortsatt för brandväggs- och IPS-händelser. [Ubiquitis dokumentation om trafikloggning](https://help.ui.com/hc/en-us/articles/32201256219799-Traffic-Flows-and-Traffic-Logging-in-UniFi-Network)
 5. Öppna `/health` på webbpanelen. `received` och `stored` gäller syslog. `flowPackets` och `flowEvents` visar mottagna IPFIX-paket respektive sparade flöden sedan appstart. Om `received` ökar men `stored` står still, öppna `/debug/syslog`. Där visas de tio senaste syslograderna som innehåller trafikadresser (`src=`/`SRC=`) men som appen inte kunde tolka. Systemloggar och routinghändelser visas inte där. Sidan sparar inget på disk.
 
+## Hämta blockeringar direkt från UniFi (rekommenderas)
+
+Syslog och NetFlow från UCG Fiber säger sällan om trafik blockerades. UniFi själv vet det och visar det under **Insights → Flows**. Med en API-nyckel hämtar appen de blockerade flödena därifrån varje minut och visar dem som **Blockerat**, med antal träffar och regelnamn.
+
+1. Öppna **Network** på UCG Fiber, klicka på kugghjulet för **Settings** och gå till **Control Plane → Integrations**.
+2. Klicka **Create API Key**, ge den ett namn som *Ingress Atlas* och kopiera nyckeln. Den visas bara en gång.
+3. Öppna containern i Unraid (**Docker → Ingress Atlas → Edit**) och klistra in nyckeln i fältet **UniFi API-nyckel**. Tryck **Apply**.
+
+Appen ansluter till `https://<GATEWAY_IP>` och godtar gatewayens självsignerade certifikat. Andra adresser kan anges i `UNIFI_URL`. `UNIFI_SITE` är `default` om du inte har flera siter, och `UNIFI_POLL_SECONDS` styr hur ofta appen hämtar (standard 60). Sätt `UNIFI_VERIFY_TLS=1` om gatewayen har ett riktigt certifikat.
+
+Läget visas längst ner i panelen och i `/health` under `unifiApi`. `/debug/unifi` visar en rå rad från UniFi om något ser fel ut. Nyckeln visas aldrig där. Ta bort nyckeln i UniFi när du vill stänga av åtkomsten.
+
 ## Docker Compose
 
 Compose är ett alternativ till Unraid-mallen. Kopiera `compose.yaml` och `.env.example` från repot till samma katalog.
@@ -41,7 +53,7 @@ cp -n .env.example .env
 mkdir -p geo
 ```
 
-Sätt `GATEWAY_IP` till UCG Fibers LAN-IP och `ATLAS_BIND_IP` till Docker-värdens LAN-IP i `.env`. Kör `docker compose up -d`. Uppdatera med `docker compose pull && docker compose up -d`.
+Sätt `GATEWAY_IP` till UCG Fibers LAN-IP och `ATLAS_BIND_IP` till Docker-värdens LAN-IP i `.env`. Lägg API-nyckeln från UniFi i `UNIFI_API_KEY` för att hämta blockeringar. Kör `docker compose up -d`. Uppdatera med `docker compose pull && docker compose up -d`.
 
 ## Geodata
 
@@ -55,7 +67,7 @@ Om du vill använda **GeoLite2 City** i stället, lägg `GeoLite2-City.mmdb` i m
 
 **All trafik** visar de inkommande och utgående internetflöden och brandväggshändelser som UCG exporterar och appen kan tolka. **Blockerat** och **Tillåtet** kräver ett beslut i exporten. NetFlow (IPFIX) säger inte om trafiken släpptes igenom, så de flödena visas som **Trafikflöde**. Flöden enbart mellan interna adresser hoppas över. Riktningen härleds från adresserna, WAN-regeln och vid behov `WAN_INTERFACES` eller `WAN_DESTINATIONS`. För routade publika nät kan du lägga in din WAN-adress eller ditt IPv6-prefix i `WAN_DESTINATIONS`.
 
-Blockeringarna omfattar händelser som gatewayen skickar med loggningen aktiverad. Detaljer som destinationsport och IPS-signatur visas när loggen innehåller dem. Tabellen använder appens mottagningstid.
+Blockeringarna omfattar händelser som gatewayen skickar med loggningen aktiverad, och blockerade flöden från UniFi när `UNIFI_API_KEY` är satt. Detaljer som destinationsport och IPS-signatur visas när loggen innehåller dem. Tabellen använder appens mottagningstid.
 
 ## Demo och snabbtest
 

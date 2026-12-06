@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { classifyFlow, ipList, parseUniFi } from './unifi.mjs';
 import { ipfixDecoder } from './ipfix.mjs';
 import { openStore } from './store.mjs';
+import { unifiPoller } from './unifi-api.mjs';
 
 const env = process.env;
 const demo = env.DEMO_MODE === '1';
@@ -19,11 +20,16 @@ const pageSize = 20;
 const maxPage = 500;
 const days = Number(env.RETENTION_DAYS ?? 30);
 const flowDetailHours = Number(env.FLOW_DETAIL_HOURS ?? 24);
+const unifiKey = env.UNIFI_API_KEY?.trim() ?? '';
+const unifiSeconds = Number(env.UNIFI_POLL_SECONDS ?? 60);
 const home = [Number(env.HOME_LON ?? 15), Number(env.HOME_LAT ?? 62)];
 if (!demo && isIP(gateway) !== 4) throw new Error('Ange routerns IPv4-adress i GATEWAY_IP.');
 if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error('RETENTION_DAYS måste vara 1–365.');
 if (!Number.isInteger(flowDetailHours) || flowDetailHours < 1 || flowDetailHours > 8760) {
   throw new Error('FLOW_DETAIL_HOURS måste vara 1–8760.');
+}
+if (!Number.isInteger(unifiSeconds) || unifiSeconds < 10 || unifiSeconds > 3600) {
+  throw new Error('UNIFI_POLL_SECONDS måste vara 10–3600.');
 }
 if (!home.every(Number.isFinite) || Math.abs(home[0]) > 180 || Math.abs(home[1]) > 90) {
   throw new Error('HOME_LON/HOME_LAT ligger utanför kartan.');
@@ -221,6 +227,34 @@ if (demo) {
   await new Promise(resolve => flow.bind(ipfixPort, '0.0.0.0', resolve));
   console.log('IPFIX UDP ' + ipfixPort + ' från ' + gateway);
 }
+
+// Blocked traffic straight from the UniFi Network application, when an API key is configured.
+let unifiApi = null;
+if (!demo && unifiKey) {
+  unifiApi = unifiPoller({
+    url: env.UNIFI_URL?.trim() || 'https://' + gateway,
+    apiKey: unifiKey,
+    site: env.UNIFI_SITE?.trim() || 'default',
+    verifyTls: env.UNIFI_VERIFY_TLS === '1',
+    onEvent(raw, ts, hits) {
+      const event = classifyFlow(raw, options);
+      if (!event) return false;
+      save({ ...event, hits }, ts, geolocate(event.peer));
+      return true;
+    },
+  });
+  const pollUniFi = () => unifiApi.poll().then(status => {
+    if (status.lastError) console.error('UniFi API:', status.lastError);
+  });
+  pollUniFi();
+  setInterval(pollUniFi, unifiSeconds * 1000).unref();
+  console.log('UniFi API var ' + unifiSeconds + ' s');
+}
+function unifiStatus() {
+  if (!unifiApi) return { enabled: false };
+  const { sample, ...status } = unifiApi.status;
+  return status;
+}
 const day = 86_400_000;
 const windows = { '15m': 900_000, '1h': 3_600_000, '24h': day, '7d': 7 * day, '14d': 14 * day, '30d': 30 * day };
 const actions = new Set(['all', 'allowed', 'blocked', 'unknown']);
@@ -266,10 +300,12 @@ createServer((request, response) => {
   if (url.pathname === '/health') {
     return json(response, {
       ok: true, version, revision: env.BUILD_REVISION ?? 'local', demo, geoSource, asnSource,
-      retentionDays: days, latestStored: mostRecent.get().time, ...intake,
+      retentionDays: days, latestStored: mostRecent.get().time, ...intake, unifiApi: unifiStatus(),
     });
   }
   if (url.pathname === '/debug/syslog') return json(response, { received, stored, unparsed });
+  // One raw row from the controller shows which fields this UniFi release sends.
+  if (url.pathname === '/debug/unifi') return json(response, { ...unifiStatus(), sample: unifiApi?.status.sample ?? null });
   if (url.pathname === '/api/overview') {
     const period = url.searchParams.get('period') ?? '15m';
     const action = url.searchParams.get('action') ?? 'all';
@@ -279,7 +315,7 @@ createServer((request, response) => {
     if (!Number.isInteger(page) || page < 1 || page > maxPage) return json(response, { error: 'Okänd sida' }, 400);
     return json(response, {
       version, demo, geo: demo || Boolean(cityDb), geoSource, asnSource, home,
-      latestStored: mostRecent.get().time, retentionDays: days, ...intake, ...overview(period, action, page),
+      latestStored: mostRecent.get().time, retentionDays: days, ...intake, unifiApi: unifiStatus(), ...overview(period, action, page),
     });
   }
   const asset = assets.get(url.pathname);

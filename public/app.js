@@ -384,6 +384,11 @@ function render(data) {
   const note = [];
   if (data.totals.flows) note.push(format.format(data.totals.flows) + ' IPFIX-flöden i perioden (exporterat urval)');
   else if (!data.flowPackets) note.push('Väntar på NetFlow (IPFIX) från UniFi.');
+  const api = data.unifiApi;
+  if (api?.enabled) {
+    note.push(api.lastError ? 'UniFi API: ' + api.lastError : api.lastOk
+      ? 'UniFi API hämtat ' + stamp.format(api.lastOk) : 'Ansluter till UniFi API…');
+  }
   if (Number.parseInt(period, 10) > data.retentionDays && period.endsWith('d')) {
     note.push('Containern sparar ' + data.retentionDays + ' dagar. Ändra lagringstiden i Unraid för längre historik.');
   }
