@@ -27,7 +27,7 @@ export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batc
       'ALTER TABLE events ADD COLUMN ' + column + ' ' + definition + ';').join(' ') + ' COMMIT;');
   }
 
-  const insert = database.prepare('INSERT INTO events (' + columns + ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const insert = database.prepare('INSERT INTO events (' + columns + ', hits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const removeOld = database.prepare('DELETE FROM events WHERE ts < ?');
   // Hourly rows sit exactly on the hour. A raw flow received at that exact millisecond simply stays as it is.
   const detailed = "kind = 'flow' AND ts < ? AND ts % " + hour + ' != 0';
@@ -61,7 +61,7 @@ export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batc
   function save(event, ts, geo = {}) {
     queue.push([ts, event.source, event.destination ?? null, event.protocol ?? null, event.port ?? null,
       event.kind, event.label ?? null, geo.country ?? null, geo.city ?? null, geo.network ?? null,
-      geo.lon ?? null, geo.lat ?? null, event.action, event.direction, event.peer ?? null]);
+      geo.lon ?? null, geo.lat ?? null, event.action, event.direction, event.peer ?? null, event.hits ?? 1]);
     if (queue.length >= batchSize) flush();
     else timer ??= setTimeout(flush, flushMs).unref();
   }
