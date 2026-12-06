@@ -7,6 +7,8 @@ import { classifyFlow, ipList, parseUniFi } from './unifi.mjs';
 import { ipfixDecoder } from './ipfix.mjs';
 import { openStore } from './store.mjs';
 import { unifiPoller } from './unifi-api.mjs';
+import { openDevices } from './devices.mjs';
+import { createNotifier, notifyConfig } from './notify.mjs';
 
 const env = process.env;
 const demo = env.DEMO_MODE === '1';
@@ -34,6 +36,8 @@ if (!Number.isInteger(unifiSeconds) || unifiSeconds < 10 || unifiSeconds > 3600)
 if (!home.every(Number.isFinite) || Math.abs(home[0]) > 180 || Math.abs(home[1]) > 90) {
   throw new Error('HOME_LON/HOME_LAT ligger utanför kartan.');
 }
+// Push notifications stay off in demo mode so example events never reach a phone.
+const notifier = createNotifier(demo ? null : notifyConfig(env));
 const options = {
   excluded: ipList(env.EXCLUDED_IPS),
   destinations: ipList(env.WAN_DESTINATIONS),
@@ -52,6 +56,11 @@ const assets = new Map([
 if (!demo) mkdirSync(data, { recursive: true });
 const store = openStore(demo ? ':memory:' : join(data, 'atlas.sqlite'), { retentionDays: days, flowDetailHours });
 const { database } = store;
+const devices = openDevices(database, {
+  names: env.DEVICE_NAMES ?? '',
+  // The geo folder is the one Unraid maps to appdata, so the names file can be edited there.
+  file: env.DEVICE_NAMES_FILE ?? (demo ? null : join(env.GEO_DIR ?? data, 'devices.txt')),
+});
 const scope = "ts >= ? AND (? = 'all' OR action = ?)";
 const remote = 'COALESCE(peer, source)';
 const stats = database.prepare([
@@ -118,7 +127,10 @@ async function loadGeo() {
 }
 if (!demo) await loadGeo();
 
-const save = store.save;
+function save(event, ts, geo) {
+  store.save(event, ts, geo);
+  notifier.observe(event, geo, ts);
+}
 function geolocate(source) {
   const city = cityDb?.get(source);
   const country = city?.country;
@@ -137,8 +149,11 @@ function networkName(address) {
 
 function enrich(event) {
   const geo = event.lat == null || event.lon == null ? geolocate(event.remote) : null;
+  const local = event.direction === 'outbound' ? event.source : event.destination;
   return {
     ...event,
+    local,
+    deviceName: devices.nameOf(local),
     network: event.network ?? geo?.network ?? networkName(event.remote),
     city: event.city ?? geo?.city ?? null,
     country: event.country ?? geo?.country ?? null,
@@ -155,12 +170,16 @@ const demoPlaces = [
   ['192.0.2.21', 'CA', 'Toronto', -79.4, 43.7, 443],
   ['203.0.113.95', 'ZA', 'Kapstaden', 18.4, -33.9, 22],
 ];
+const demoClients = [
+  ['192.168.1.20', 'Laptop'], ['192.168.1.31', 'Mobil'], ['192.168.1.42', 'Vardagsrums-TV'], ['192.168.1.57', 'NAS'],
+];
 function example(i, ts) {
   const [source, country, city, lon, lat, port] = demoPlaces[(i * 3 + Math.floor(i / 11)) % demoPlaces.length];
   const action = i % 9 === 0 || i % 4 === 1 ? 'blocked' : i % 4 === 2 ? 'unknown' : 'allowed';
   const kind = i % 9 === 0 ? 'ips' : action === 'unknown' ? 'flow' : 'firewall';
   const direction = action === 'blocked' ? 'inbound' : 'outbound';
-  const client = '192.0.2.1';
+  const [client, name] = demoClients[i % demoClients.length];
+  devices.remember(client, name);
   save({ source: direction === 'inbound' ? source : client, destination: direction === 'inbound' ? client : source,
     peer: source, action, direction, protocol: 'TCP', port, kind,
     label: kind === 'ips' ? 'Exempel på IPS-signatur' : null },
@@ -196,6 +215,7 @@ if (demo) {
         continue;
       }
       save(event, lastSeen, geolocate(event.peer));
+      if (event.device) devices.remember(event.direction === 'outbound' ? event.source : event.destination, event.device);
       stored++;
     }
   });
@@ -284,6 +304,17 @@ function overview(period, action, page) {
   return value;
 }
 
+const deviceViews = new Map();
+function deviceOverview(period, action) {
+  const key = period + ':' + action;
+  const now = Date.now();
+  const cached = deviceViews.get(key);
+  if (cached && cached.until > now) return cached.value;
+  const value = devices.summary(now - windows[period], action);
+  deviceViews.set(key, { value, until: now + (windows[period] >= day ? 30_000 : 3_000) });
+  return value;
+}
+
 function json(response, value, status = 200) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   response.end(JSON.stringify(value));
@@ -295,12 +326,12 @@ createServer((request, response) => {
   if (request.method !== 'GET' || !request.url?.startsWith('/')) return json(response, { error: 'Ej tillåtet' }, 405);
   const url = new URL('http://localhost' + request.url);
   // Write queued events first so the panel always shows everything received so far.
-  if (url.pathname === '/health' || url.pathname === '/api/overview') store.flush();
+  if (url.pathname === '/health' || url.pathname.startsWith('/api/')) store.flush();
   const intake = { received, stored, lastSeen, flowPackets, flowEvents, lastFlow };
   if (url.pathname === '/health') {
     return json(response, {
       ok: true, version, revision: env.BUILD_REVISION ?? 'local', demo, geoSource, asnSource,
-      retentionDays: days, latestStored: mostRecent.get().time, ...intake, unifiApi: unifiStatus(),
+      retentionDays: days, latestStored: mostRecent.get().time, ...intake, notifications: notifier.status, unifiApi: unifiStatus(),
     });
   }
   if (url.pathname === '/debug/syslog') return json(response, { received, stored, unparsed });
@@ -318,8 +349,19 @@ createServer((request, response) => {
       latestStored: mostRecent.get().time, retentionDays: days, ...intake, unifiApi: unifiStatus(), ...overview(period, action, page),
     });
   }
+  if (url.pathname === '/api/devices') {
+    const period = url.searchParams.get('period') ?? '15m';
+    const action = url.searchParams.get('action') ?? 'all';
+    if (!Object.hasOwn(windows, period)) return json(response, { error: 'Okänd period' }, 400);
+    if (!actions.has(action)) return json(response, { error: 'Okänt trafikfilter' }, 400);
+    return json(response, { demo, devices: deviceOverview(period, action) });
+  }
   const asset = assets.get(url.pathname);
   if (!asset) return json(response, { error: 'Sidan finns inte' }, 404);
   response.writeHead(200, { 'Content-Type': asset[1], 'Cache-Control': 'no-cache' });
   response.end(asset[0]);
 }).listen(webPort, '0.0.0.0', () => console.log('Ingress Atlas HTTP ' + webPort));
+if (notifier.status.enabled) {
+  console.log('Pushaviseringar via ntfy är på');
+  notifier.notify({ title: 'Ingress Atlas är igång', message: 'Version ' + version + '. Pushaviseringar fungerar.', priority: 2, tags: ['white_check_mark'] });
+}

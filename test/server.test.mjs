@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createSocket } from 'node:dgram';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -196,6 +197,21 @@ describe('demoläge (minnesdatabas)', () => {
     assert.equal(post.status, 405);
   });
 
+  test('/api/devices visar trafik per enhet med namn och länder', async () => {
+    const { status, body } = await server.get('/api/devices?period=24h');
+    assert.equal(status, 200);
+    assert.deepEqual(body.devices.map(device => device.name).sort(), ['Laptop', 'Mobil', 'NAS', 'Vardagsrums-TV']);
+    for (const device of body.devices) {
+      assert.ok(device.count > 0 && device.countryList.length > 0);
+      assert.equal(device.countries, device.countryList.length);
+    }
+    const blocked = await server.get('/api/devices?period=24h&action=blocked');
+    assert.ok(blocked.body.devices.every(device => device.blocked === device.count));
+    assert.equal((await server.get('/api/devices?period=2h')).status, 400);
+    const { body: overview } = await server.get('/api/overview?period=24h');
+    assert.ok(overview.events.every(event => event.deviceName && event.local.startsWith('192.168.1.')));
+  });
+
   test('statiska filer serveras med säkerhetshuvuden', async () => {
     const response = await fetch(server.base + '/');
     assert.equal(response.status, 200);
@@ -223,6 +239,61 @@ describe('databas på disk', () => {
     assert.equal(body.received, 1);
     assert.equal(body.stored, 0);
     assert.deepEqual(body.unparsed.map(entry => entry.line), ['ucg kernel: [X] SRC=1.2.3.4 okänd rad 2', 'ucg CEF:0|x src=1.2.3.4 okänd rad 1']);
+    await server.stop();
+  });
+  test('skickar pushavisering via ntfy när ett IPS-larm kommer in', async () => {
+    const pushes = [];
+    const ntfy = createHttpServer((request, response) => {
+      let body = '';
+      request.on('data', chunk => { body += chunk; });
+      request.on('end', () => { pushes.push(JSON.parse(body)); response.end('{}'); });
+    });
+    await new Promise(resolve => ntfy.listen(0, '127.0.0.1', resolve));
+    const probe = createSocket('udp4');
+    await new Promise(resolve => probe.bind(0, '127.0.0.1', resolve));
+    const syslogPort = probe.address().port;
+    await new Promise(resolve => probe.close(resolve));
+    const server = await realServer(folder(), {
+      SYSLOG_PORT: String(syslogPort), NTFY_URL: 'http://127.0.0.1:' + ntfy.address().port, NTFY_TOPIC: 'atlas-test',
+    });
+    const line = 'Dec 06 00:40:48 Forsberg CEF:0|Ubiquiti|UniFi Network|11.0.104|200|Threat Detected|7|' +
+      'proto=TCP dpt=80 act=allowed UNIFIdirection=incoming src=85.217.140.40 dst=192.168.50.9 ' +
+      'UNIFIipsSignature=ET SCAN Testsignatur msg=A network intrusion attempt';
+    const sender = createSocket('udp4');
+    await new Promise(resolve => sender.send(line, syslogPort, '127.0.0.1', resolve));
+    sender.close();
+    for (let i = 0; i < 50 && pushes.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual(pushes.map(push => push.title), ['Ingress Atlas är igång', 'IPS-larm: ET SCAN Testsignatur']);
+    assert.equal(pushes[1].topic, 'atlas-test');
+    const { body } = await server.get('/health');
+    assert.equal(body.notifications.enabled, true);
+    assert.equal(body.notifications.sent, 2);
+    await server.stop();
+    ntfy.close();
+  });
+  test('lär sig enhetsnamn från syslog och läser devices.txt', async () => {
+    const probe = createSocket('udp4');
+    await new Promise(resolve => probe.bind(0, '127.0.0.1', resolve));
+    const syslogPort = probe.address().port;
+    await new Promise(resolve => probe.close(resolve));
+    const dir = folder();
+    writeFileSync(join(dir, 'devices.txt'), '192.168.1.50=Skrivare\n');
+    const server = await realServer(dir, { SYSLOG_PORT: String(syslogPort), GEO_DIR: dir });
+    const head = 'Forsberg CEF:0|Ubiquiti|UniFi Network|10.6.106|203|Blocked by Firewall|4|';
+    const lines = [
+      head + 'dst=8.8.8.8 UNIFIsrcClientAlias=Laptop UNIFIsrcClientIp=192.168.1.23 msg=Laptop was blocked from accessing 8.8.8.8 by the X Firewall Policy.',
+      head + 'src=192.168.1.50 dst=1.1.1.1 msg=192.168.1.50 was blocked from accessing 1.1.1.1 by the X Firewall Policy.',
+    ];
+    const sender = createSocket('udp4');
+    await new Promise(resolve => sender.send(lines.join('\n'), syslogPort, '127.0.0.1', resolve));
+    sender.close();
+    let body;
+    for (let i = 0; i < 50 && body?.devices?.length !== 2; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      ({ body } = await server.get('/api/devices?period=15m'));
+    }
+    assert.deepEqual(body.devices.map(device => [device.ip, device.name]).sort(),
+      [['192.168.1.23', 'Laptop'], ['192.168.1.50', 'Skrivare']]);
     await server.stop();
   });
   test('migrerar en äldre tabell och kan startas igen', async () => {

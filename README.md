@@ -44,6 +44,23 @@ Appen ansluter till `https://<GATEWAY_IP>` och godtar gatewayens självsignerade
 
 Läget visas längst ner i panelen och i `/health` under `unifiApi`. `/debug/unifi` visar en rå rad från UniFi om något ser fel ut. Nyckeln visas aldrig där. Ta bort nyckeln i UniFi när du vill stänga av åtkomsten.
 
+## Pushaviseringar till mobilen
+
+Appen kan skicka en avisering till din telefon via [ntfy](https://ntfy.sh), en gratis app för iPhone och Android. Det är av tills du fyller i ett ämne.
+
+1. Installera **ntfy** från App Store eller Google Play.
+2. Hitta på ett långt, svårgissat ämnesnamn, till exempel `atlas-k7Pq2xR9mW`. Ämnet fungerar som ett lösenord: den som känner till det kan läsa dina aviseringar.
+3. Tryck på **+** i ntfy-appen, skriv in ämnet och tryck **Subscribe**. Låt servern vara `ntfy.sh`.
+4. I Unraid: **Docker → Ingress-Atlas → Edit**, fyll i samma namn i **ntfy-ämne (pushaviseringar)** och tryck **Apply**.
+5. Efter omstarten kommer aviseringen **Ingress Atlas är igång**. Då fungerar det. `/health` visar under `notifications` hur många som skickats och eventuellt senaste fel.
+
+Du får en avisering när:
+
+- **ett IPS-larm** kommer in från UniFi (signatur, adress, land och mål), och
+- **samma adress försöker många gånger på kort tid**: som standard 20 blockerade försök eller IPS-larm inom 10 minuter.
+
+För att det aldrig ska bli spam skickas samma larm från samma adress högst en gång i timmen, och totalt högst 10 aviseringar per timme. Larm som hålls tillbaka räknas och nämns i nästa avisering. Gränserna ändras under **Advanced View** (`NOTIFY_SCAN_COUNT`, `NOTIFY_SCAN_MINUTES`, `NOTIFY_COOLDOWN_MINUTES`, `NOTIFY_MAX_PER_HOUR`). Kör du en egen ntfy-server, ange den i `NTFY_URL` och vid behov en token i `NTFY_TOKEN`. Inga aviseringar skickas i demoläget.
+
 ## Docker Compose
 
 Compose är ett alternativ till Unraid-mallen. Kopiera `compose.yaml` och `.env.example` från repot till samma katalog.
@@ -62,6 +79,15 @@ Docker-imagen innehåller **DB-IP City Lite** och **DB-IP ASN Lite** och gör IP
 Om du vill använda **GeoLite2 City** i stället, lägg `GeoLite2-City.mmdb` i mappen som mappas till `/geo`. Du kan också lägga till `GeoLite2-ASN.mmdb` för nätägare. I Unraid-mallen är standardmappen `/mnt/user/appdata/ingress-atlas/geo`. Starta om containern efter ändringen.
 
 `HOME_LAT` och `HOME_LON` styr kartans målpunkt. Default är en ungefärlig markör i Sverige. `EXCLUDED_IPS` kan innehålla egna publika IP-adresser eller CIDR, till exempel en VPN-utgång.
+
+## Enheter hemma
+
+Panelen **Enheter hemma** visar vilka länder varje enhet i hemmet har trafik med, och hur mycket av den som blockerades. Namnen hämtas i första hand ur UniFi-loggen (klientens alias eller namnet i meddelandet) och sparas, så att de finns kvar även för IPFIX-flöden från samma IP-adress. Saknas ett namn visas IP-adressen.
+
+Du kan själv namnge enheter, och dina namn går före UniFis:
+
+- Lägg filen `devices.txt` i geo-mappen (på Unraid `/mnt/user/appdata/ingress-atlas/geo`), en enhet per rad, till exempel `192.168.1.20=Johans laptop`. Ändringar läses in inom en halv minut utan omstart.
+- Eller sätt variabeln `DEVICE_NAMES`, till exempel `192.168.1.20=Laptop;192.168.1.31=Mobil`.
 
 ## Vilka loggar som visas
 
