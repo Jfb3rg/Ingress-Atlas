@@ -38,11 +38,22 @@ Syslog och NetFlow från UCG Fiber säger sällan om trafik blockerades. UniFi s
 
 1. Öppna **Network** på UCG Fiber, klicka på kugghjulet för **Settings** och gå till **Control Plane → Integrations**.
 2. Klicka **Create API Key**, ge den ett namn som *Ingress Atlas* och kopiera nyckeln. Den visas bara en gång.
-3. Öppna containern i Unraid (**Docker → Ingress Atlas → Edit**) och klistra in nyckeln i fältet **UniFi API-nyckel**. Tryck **Apply**.
+3. Öppna containern i Unraid (**Docker → Ingress-Atlas → Edit**) och klistra in nyckeln i fältet **UniFi API-nyckel**. Tryck **Apply**.
+
+   Finns inte fältet? Unraid lägger inte till nya fält i en container som redan är installerad. Lägg då till det själv:
+   1. Längst ner på Edit-sidan, klicka **Add another Path, Port, Variable, Label or Device**.
+   2. **Config Type**: `Variable`. **Name**: `UniFi API-nyckel`. **Key**: `UNIFI_API_KEY`. **Value**: klistra in nyckeln. Sätt gärna **Password Mask** till `Yes`.
+   3. Klicka **Add** och sedan **Apply**.
+
+   Adressen behövs inte: appen använder `https://` + värdet i `GATEWAY_IP`. Bara om UniFi nås på en annan adress lägger du till en variabel till på samma sätt med **Key** `UNIFI_URL` och till exempel **Value** `https://192.168.1.1`.
 
 Appen ansluter till `https://<GATEWAY_IP>` och godtar gatewayens självsignerade certifikat. Andra adresser kan anges i `UNIFI_URL`. `UNIFI_SITE` är `default` om du inte har flera siter, och `UNIFI_POLL_SECONDS` styr hur ofta appen hämtar (standard 60). Sätt `UNIFI_VERIFY_TLS=1` om gatewayen har ett riktigt certifikat.
 
 Läget visas längst ner i panelen och i `/health` under `unifiApi`. `/debug/unifi` visar en rå rad från UniFi om något ser fel ut. Nyckeln visas aldrig där. Ta bort nyckeln i UniFi när du vill stänga av åtkomsten.
+
+## Värsta angripare och blocklista
+
+Under kartan listas de externa adresser, länder och portar som gett IPS-larm eller blockerats under vald period. Adresser med flest IPS-larm står först. **Kopiera** bredvid en adress kopierar den, och **Kopiera blocklista** kopierar alla adresser i perioden, en per rad (eller med komma). Samma lista finns som text på `/api/blocklist.txt?period=24h` (perioder: `15m`, `1h`, `24h`, `7d`, `14d`, `30d`), till exempel för en IP-grupp i UniFi eller ett skript.
 
 ## Pushaviseringar till mobilen
 

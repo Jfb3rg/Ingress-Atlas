@@ -7,6 +7,7 @@ import { classifyFlow, ipList, parseUniFi } from './unifi.mjs';
 import { ipfixDecoder } from './ipfix.mjs';
 import { openStore } from './store.mjs';
 import { unifiPoller } from './unifi-api.mjs';
+import { createToplists } from './toplists.mjs';
 import { openDevices } from './devices.mjs';
 import { createNotifier, notifyConfig } from './notify.mjs';
 
@@ -48,6 +49,8 @@ const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/theme.js', ['theme.js', 'text/javascript; charset=utf-8']],
+  ['/toplists.js', ['toplists.js', 'text/javascript; charset=utf-8']],
   ['/world.svg', ['world.svg', 'image/svg+xml']],
   ['/country-labels.json', ['country-labels.json', 'application/json; charset=utf-8']],
   ['/icon.svg', ['icon.svg', 'image/svg+xml']],
@@ -304,6 +307,17 @@ function overview(period, action, page) {
   return value;
 }
 
+const hostile = createToplists(database, { networkName });
+const toplistCache = new Map();
+function toplists(period) {
+  const now = Date.now();
+  const cached = toplistCache.get(period);
+  if (cached && cached.until > now) return cached.value;
+  const value = hostile.toplists(now - windows[period]);
+  toplistCache.set(period, { value, until: now + (windows[period] > day ? 60_000 : 10_000) });
+  return value;
+}
+
 const deviceViews = new Map();
 function deviceOverview(period, action) {
   const key = period + ':' + action;
@@ -348,6 +362,17 @@ createServer((request, response) => {
       version, demo, geo: demo || Boolean(cityDb), geoSource, asnSource, home,
       latestStored: mostRecent.get().time, retentionDays: days, ...intake, unifiApi: unifiStatus(), ...overview(period, action, page),
     });
+  }
+  if (url.pathname === '/api/toplists' || url.pathname === '/api/blocklist.txt') {
+    const period = url.searchParams.get('period') ?? '24h';
+    if (!Object.hasOwn(windows, period)) return json(response, { error: 'Okänd period' }, 400);
+    if (url.pathname === '/api/toplists') return json(response, { period, ...toplists(period) });
+    response.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
+      'Content-Disposition': 'inline; filename="ingress-atlas-blocklist-' + period + '.txt"',
+    });
+    const list = hostile.blocklist(Date.now() - windows[period]);
+    return response.end(list.length ? list.join('\n') + '\n' : '');
   }
   if (url.pathname === '/api/devices') {
     const period = url.searchParams.get('period') ?? '15m';
