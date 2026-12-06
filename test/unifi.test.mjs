@@ -22,7 +22,7 @@ test('parses a CEF firewall message from newer releases with the client address 
     'msg=Laptop was blocked from accessing 8.8.8.8 by the Block DNS Firewall Policy.';
   assert.deepEqual(parseUniFi(line, options), {
     source: '192.168.1.23', destination: '8.8.8.8', kind: 'firewall', port: null,
-    peer: '8.8.8.8', direction: 'outbound', action: 'blocked', protocol: null, label: 'Block DNS',
+    peer: '8.8.8.8', direction: 'outbound', action: 'blocked', protocol: null, label: 'Block DNS', device: 'Laptop',
   });
   const allowed = 'CEF:0|Ubiquiti|UniFi Network|10.6.106|204|Allowed by Firewall|1|UNIFIcategory=Security ' +
     'src=1.1.1.1 dpt=443 msg=1.1.1.1 was allowed to access 192.168.1.5 by the Allow HTTPS Firewall Policy.';

@@ -22,5 +22,6 @@
   <Config Name="Detaljerade flöden i timmar" Target="FLOW_DETAIL_HOURS" Default="24" Mode="" Description="IPFIX-flöden äldre än så här slås ihop till en rad per timme för att hålla databasen liten." Type="Variable" Display="advanced" Required="false" Mask="false">24</Config>
   <Config Name="Egna IP-adresser" Target="EXCLUDED_IPS" Default="" Mode="" Description="Kommaseparerade externa IP-adresser eller CIDR som ska döljas." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="WAN-destinationer" Target="WAN_DESTINATIONS" Default="" Mode="" Description="Publika WAN-adresser eller routade nät, separerade med kommatecken." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Enhetsnamn" Target="DEVICE_NAMES" Default="" Mode="" Description="Valfria namn på enheter, t.ex. 192.168.1.20=Laptop;192.168.1.31=Mobil. Du kan också lägga devices.txt i geo-mappen." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="WAN-gränssnitt" Target="WAN_INTERFACES" Default="" Mode="" Description="Valfria gränssnittsnamn från brandväggsloggen, separerade med kommatecken." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
 </Container>
