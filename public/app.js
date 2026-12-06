@@ -428,7 +428,7 @@ function render(data) {
   status.textContent = data.demo ? 'Demoläge' : data.flowPackets ? 'IPFIX mottagen' : data.received ? 'Syslog mottagen' :
     data.latestStored ? 'Sparad historik' : 'Väntar på trafikdata';
   status.dataset.state = data.demo || data.received || data.flowPackets || data.latestStored ? 'ok' : 'warning';
-  for (const key of ['count', 'blocked', 'allowed', 'unknown']) get(key).textContent = format.format(data.totals[key]);
+  for (const key of ['count', 'blocked', 'unknown']) get(key).textContent = format.format(data.totals[key]);
   get('geo-credit').hidden = data.geoSource !== 'db-ip' && data.asnSource !== 'db-ip';
   const flow = get('flow-status');
   flow.hidden = data.demo;

@@ -61,17 +61,24 @@ export function openDevices(database, { names = '', file = null, deviceLimit = 4
     'ON CONFLICT(ip) DO UPDATE SET name = excluded.name, seen = excluded.seen');
   const learned = new Map(database.prepare('SELECT ip, name, seen FROM device_names').all()
     .map(row => [row.ip, { name: row.name, seen: row.seen }]));
+  // Names from the UniFi client list rank above names picked out of log lines.
+  database.exec('CREATE TABLE IF NOT EXISTS device_names_unifi (ip TEXT PRIMARY KEY, name TEXT NOT NULL, seen INTEGER NOT NULL)');
+  const upsertUniFi = database.prepare('INSERT INTO device_names_unifi (ip, name, seen) VALUES (?, ?, ?) ' +
+    'ON CONFLICT(ip) DO UPDATE SET name = excluded.name, seen = excluded.seen');
+  const fromUniFi = new Map(database.prepare('SELECT ip, name, seen FROM device_names_unifi').all()
+    .map(row => [row.ip, { name: row.name, seen: row.seen }]));
 
-  // Remembers a name that the gateway or the UniFi API reported for a local address.
-  function remember(ip, value, now = Date.now()) {
+  // Remembers a name for a local address: from a log line by default, or from the UniFi client list.
+  function remember(ip, value, now = Date.now(), { source = 'log' } = {}) {
     const name = cleanName(value);
     if (!name || !isIP(ip ?? '')) return;
-    const known = learned.get(ip);
+    const [names, write] = source === 'unifi' ? [fromUniFi, upsertUniFi] : [learned, upsert];
+    const known = names.get(ip);
     // Avoid a disk write per log line; refresh the timestamp once an hour.
     if (known?.name === name && now - known.seen < 3_600_000) return;
-    learned.set(ip, { name, seen: now });
+    names.set(ip, { name, seen: now });
     try {
-      upsert.run(ip, name, now);
+      write.run(ip, name, now);
     } catch (error) {
       console.error('SQLite (enhetsnamn):', error.message);
     }
@@ -79,7 +86,7 @@ export function openDevices(database, { names = '', file = null, deviceLimit = 4
 
   function nameOf(ip) {
     readFile();
-    return configured.get(ip) ?? fileNames.get(ip) ?? learned.get(ip)?.name ?? null;
+    return configured.get(ip) ?? fileNames.get(ip) ?? fromUniFi.get(ip)?.name ?? learned.get(ip)?.name ?? null;
   }
 
   const scope = "ts >= ? AND (? = 'all' OR action = ?)";

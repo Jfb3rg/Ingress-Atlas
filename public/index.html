@@ -38,13 +38,11 @@
     <nav class="traffic-filters" aria-label="Trafikfilter">
       <button data-action="all" aria-pressed="true">All trafik</button>
       <button data-action="blocked" aria-pressed="false">Blockerat</button>
-      <button data-action="allowed" aria-pressed="false">Tillåtet</button>
       <button data-action="unknown" aria-pressed="false">Trafikflöde</button>
     </nav>
     <section class="metrics" aria-label="Sammanfattning">
       <div class="card"><span>Händelser</span><strong id="count">—</strong></div>
       <div class="card"><span>Blockerat</span><strong id="blocked">—</strong></div>
-      <div class="card"><span>Tillåtet</span><strong id="allowed">—</strong></div>
       <div class="card"><span>Trafikflöde</span><strong id="unknown">—</strong></div>
     </section>
     <div class="content">
@@ -64,7 +62,7 @@
           </div>
           <div id="map-note" class="map-note" hidden></div>
         </div>
-        <div class="legend"><span><i></i>Blockerat</span><span><i></i>IPS-blockerat</span><span><i></i>Tillåtet</span><span><i></i>Trafikflöde</span><span><i></i>Din region</span><a id="geo-credit" hidden href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">Geodata från DB-IP</a></div>
+        <div class="legend"><span><i></i>Blockerat</span><span><i></i>IPS-blockerat</span><span><i></i>Trafikflöde</span><span><i></i>Din region</span><a id="geo-credit" hidden href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">Geodata från DB-IP</a></div>
       </section>
       <aside class="rankings" aria-label="Topplistor">
         <section class="panel ranking"><h2>Länder</h2><ol id="country"></ol></section>

@@ -70,3 +70,17 @@ test('groups traffic per local device and country with names from config, file a
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('names from UniFi rank below the config and file but above names from logs', () => {
+  const store = openStore(':memory:');
+  const devices = openDevices(store.database, { names: '192.168.1.20=Laptop' });
+  devices.remember('192.168.1.20', 'UniFi-laptop', Date.now(), { source: 'unifi' });
+  devices.remember('192.168.1.30', 'Loggnamn');
+  devices.remember('192.168.1.30', 'Köks-iPad', Date.now(), { source: 'unifi' });
+  devices.remember('192.168.1.40', 'Bara logg');
+  assert.equal(devices.nameOf('192.168.1.20'), 'Laptop');
+  assert.equal(devices.nameOf('192.168.1.30'), 'Köks-iPad');
+  assert.equal(devices.nameOf('192.168.1.40'), 'Bara logg');
+  assert.equal(openDevices(store.database).nameOf('192.168.1.30'), 'Köks-iPad');
+  store.close();
+});

@@ -26,7 +26,7 @@ nav{display:flex;gap:3px;padding:4px;background:var(--nav-bg);border:1px solid v
 nav button,dialog button{background:transparent;border:0;border-radius:7px;padding:6px 12px;color:var(--muted);font-size:13px;font-weight:600}
 nav button[aria-pressed=true]{background:var(--pressed-bg);color:var(--pressed-text)}
 nav button:hover,dialog button:hover{color:var(--strong);background:var(--hover-bg)}
-.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:15px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:15px}
 .card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px}
 .card{padding:13px 15px}
 .card span{color:var(--muted);font-size:13px}
@@ -97,15 +97,14 @@ dialog dt{color:var(--muted)}
 dialog dd{margin:0;overflow-wrap:anywhere}
 dialog a{margin:0 16px;font-size:13px}
 @media(max-width:850px){.content{grid-template-columns:1fr}.rankings{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:575px){.top-inner{height:62px}main{padding-top:18px}.heading{align-items:flex-start;flex-direction:column}.metrics{grid-template-columns:repeat(2,1fr)}.rankings{grid-template-columns:1fr}.map{aspect-ratio:1.7}.section-head{padding-inline:12px}th,td{padding-inline:12px}}
+@media(max-width:575px){.top-inner{height:62px}main{padding-top:18px}.heading{align-items:flex-start;flex-direction:column}.metrics{grid-template-columns:repeat(3,1fr)}.rankings{grid-template-columns:1fr}.map{aspect-ratio:1.7}.section-head{padding-inline:12px}th,td{padding-inline:12px}}
 
 .traffic-filters{width:max-content;max-width:100%;margin-bottom:13px}
 .traffic-filters button{padding-inline:10px}
 .route.allowed{stroke:var(--green)}
 .route.unknown{stroke:var(--blue)}
-.legend span:nth-child(3) i{background:var(--green)}
-.legend span:nth-child(4) i{background:var(--blue)}
-.legend span:nth-child(5) i{background:var(--cyan)}
+.legend span:nth-child(3) i{background:var(--blue)}
+.legend span:nth-child(4) i{background:var(--cyan)}
 .legend a{margin-left:auto;color:var(--muted)}
 .kind.blocked{color:var(--orange)}
 .kind.allowed{color:var(--green-text)}
