@@ -16,6 +16,7 @@ services:
       WAN_INTERFACES: "${WAN_INTERFACES:-}"
       WAN_DESTINATIONS: "${WAN_DESTINATIONS:-}"
       EXCLUDED_IPS: "${EXCLUDED_IPS:-}"
+      DEVICE_NAMES: "${DEVICE_NAMES:-}"
       NTFY_TOPIC: "${NTFY_TOPIC:-}"
       NTFY_URL: "${NTFY_URL:-https://ntfy.sh}"
       NTFY_TOKEN: "${NTFY_TOKEN:-}"
