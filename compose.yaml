@@ -16,6 +16,13 @@ services:
       WAN_INTERFACES: "${WAN_INTERFACES:-}"
       WAN_DESTINATIONS: "${WAN_DESTINATIONS:-}"
       EXCLUDED_IPS: "${EXCLUDED_IPS:-}"
+      NTFY_TOPIC: "${NTFY_TOPIC:-}"
+      NTFY_URL: "${NTFY_URL:-https://ntfy.sh}"
+      NTFY_TOKEN: "${NTFY_TOKEN:-}"
+      NOTIFY_SCAN_COUNT: "${NOTIFY_SCAN_COUNT:-20}"
+      NOTIFY_SCAN_MINUTES: "${NOTIFY_SCAN_MINUTES:-10}"
+      NOTIFY_COOLDOWN_MINUTES: "${NOTIFY_COOLDOWN_MINUTES:-60}"
+      NOTIFY_MAX_PER_HOUR: "${NOTIFY_MAX_PER_HOUR:-10}"
     volumes:
       - atlas-data:/data
       - "${ATLAS_GEO_DIR:-./geo}:/geo:ro"

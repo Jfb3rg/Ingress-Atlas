@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createSocket } from 'node:dgram';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -224,6 +225,36 @@ describe('databas på disk', () => {
     assert.equal(body.stored, 0);
     assert.deepEqual(body.unparsed.map(entry => entry.line), ['ucg kernel: [X] SRC=1.2.3.4 okänd rad 2', 'ucg CEF:0|x src=1.2.3.4 okänd rad 1']);
     await server.stop();
+  });
+  test('skickar pushavisering via ntfy när ett IPS-larm kommer in', async () => {
+    const pushes = [];
+    const ntfy = createHttpServer((request, response) => {
+      let body = '';
+      request.on('data', chunk => { body += chunk; });
+      request.on('end', () => { pushes.push(JSON.parse(body)); response.end('{}'); });
+    });
+    await new Promise(resolve => ntfy.listen(0, '127.0.0.1', resolve));
+    const probe = createSocket('udp4');
+    await new Promise(resolve => probe.bind(0, '127.0.0.1', resolve));
+    const syslogPort = probe.address().port;
+    await new Promise(resolve => probe.close(resolve));
+    const server = await realServer(folder(), {
+      SYSLOG_PORT: String(syslogPort), NTFY_URL: 'http://127.0.0.1:' + ntfy.address().port, NTFY_TOPIC: 'atlas-test',
+    });
+    const line = 'Dec 06 00:40:48 Forsberg CEF:0|Ubiquiti|UniFi Network|11.0.104|200|Threat Detected|7|' +
+      'proto=TCP dpt=80 act=allowed UNIFIdirection=incoming src=85.217.140.40 dst=192.168.50.9 ' +
+      'UNIFIipsSignature=ET SCAN Testsignatur msg=A network intrusion attempt';
+    const sender = createSocket('udp4');
+    await new Promise(resolve => sender.send(line, syslogPort, '127.0.0.1', resolve));
+    sender.close();
+    for (let i = 0; i < 50 && pushes.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual(pushes.map(push => push.title), ['Ingress Atlas är igång', 'IPS-larm: ET SCAN Testsignatur']);
+    assert.equal(pushes[1].topic, 'atlas-test');
+    const { body } = await server.get('/health');
+    assert.equal(body.notifications.enabled, true);
+    assert.equal(body.notifications.sent, 2);
+    await server.stop();
+    ntfy.close();
   });
   test('migrerar en äldre tabell och kan startas igen', async () => {
     const dir = folder();
