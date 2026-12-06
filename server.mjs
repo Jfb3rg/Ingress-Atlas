@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { classifyFlow, ipList, parseUniFi } from './unifi.mjs';
 import { ipfixDecoder } from './ipfix.mjs';
 import { openStore } from './store.mjs';
+import { createNotifier, notifyConfig } from './notify.mjs';
 
 const env = process.env;
 const demo = env.DEMO_MODE === '1';
@@ -28,6 +29,8 @@ if (!Number.isInteger(flowDetailHours) || flowDetailHours < 1 || flowDetailHours
 if (!home.every(Number.isFinite) || Math.abs(home[0]) > 180 || Math.abs(home[1]) > 90) {
   throw new Error('HOME_LON/HOME_LAT ligger utanför kartan.');
 }
+// Push notifications stay off in demo mode so example events never reach a phone.
+const notifier = createNotifier(demo ? null : notifyConfig(env));
 const options = {
   excluded: ipList(env.EXCLUDED_IPS),
   destinations: ipList(env.WAN_DESTINATIONS),
@@ -113,7 +116,10 @@ async function loadGeo() {
 }
 if (!demo) await loadGeo();
 
-const save = store.save;
+function save(event, ts, geo) {
+  store.save(event, ts, geo);
+  notifier.observe(event, geo, ts);
+}
 function geolocate(source) {
   const city = cityDb?.get(source);
   const country = city?.country;
@@ -267,7 +273,7 @@ createServer((request, response) => {
   if (url.pathname === '/health') {
     return json(response, {
       ok: true, version, revision: env.BUILD_REVISION ?? 'local', demo, geoSource, asnSource,
-      retentionDays: days, latestStored: mostRecent.get().time, ...intake,
+      retentionDays: days, latestStored: mostRecent.get().time, ...intake, notifications: notifier.status,
     });
   }
   if (url.pathname === '/debug/syslog') return json(response, { received, stored, unparsed });
@@ -288,3 +294,7 @@ createServer((request, response) => {
   response.writeHead(200, { 'Content-Type': asset[1], 'Cache-Control': 'no-cache' });
   response.end(asset[0]);
 }).listen(webPort, '0.0.0.0', () => console.log('Ingress Atlas HTTP ' + webPort));
+if (notifier.status.enabled) {
+  console.log('Pushaviseringar via ntfy är på');
+  notifier.notify({ title: 'Ingress Atlas är igång', message: 'Version ' + version + '. Pushaviseringar fungerar.', priority: 2, tags: ['white_check_mark'] });
+}
