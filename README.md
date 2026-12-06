@@ -72,6 +72,8 @@ Du får en avisering när:
 
 För att det aldrig ska bli spam skickas samma larm från samma adress högst en gång i timmen, och totalt högst 10 aviseringar per timme. Larm som hålls tillbaka räknas och nämns i nästa avisering. Gränserna ändras under **Advanced View** (`NOTIFY_SCAN_COUNT`, `NOTIFY_SCAN_MINUTES`, `NOTIFY_COOLDOWN_MINUTES`, `NOTIFY_MAX_PER_HOUR`). Kör du en egen ntfy-server, ange den i `NTFY_URL` och vid behov en token i `NTFY_TOKEN`. Inga aviseringar skickas i demoläget.
 
+Om något är fel med ntfy-inställningarna, eller om ntfy inte går att nå, startar appen ändå. Aviseringarna stängs då bara av, och felet syns i `/health` under `notifications.lastError` och i containerns logg. Skriv gärna ämnet för hand i stället för att kopiera det, eftersom kopierad text kan få osynliga tecken eller ett långt streck (–) i stället för bindestreck (-). Appen tvättar bort sådana tecken, men ntfy-appen i telefonen gör det inte. Använd bara a–z, A–Z, siffror, - och _ (inte å, ä, ö).
+
 ## Docker Compose
 
 Compose är ett alternativ till Unraid-mallen. Kopiera `compose.yaml` och `.env.example` från repot till samma katalog.

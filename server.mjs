@@ -9,7 +9,7 @@ import { openStore } from './store.mjs';
 import { unifiPoller } from './unifi-api.mjs';
 import { createToplists } from './toplists.mjs';
 import { openDevices } from './devices.mjs';
-import { createNotifier, notifyConfig } from './notify.mjs';
+import { createNotifier, safeNotifyConfig } from './notify.mjs';
 
 const env = process.env;
 const demo = env.DEMO_MODE === '1';
@@ -38,7 +38,9 @@ if (!home.every(Number.isFinite) || Math.abs(home[0]) > 180 || Math.abs(home[1])
   throw new Error('HOME_LON/HOME_LAT ligger utanför kartan.');
 }
 // Push notifications stay off in demo mode so example events never reach a phone.
-const notifier = createNotifier(demo ? null : notifyConfig(env));
+// A bad ntfy setting only turns notifications off; it never stops the app.
+const ntfy = demo ? { config: null, error: null } : safeNotifyConfig(env);
+const notifier = createNotifier(ntfy.config, { error: ntfy.error });
 const options = {
   excluded: ipList(env.EXCLUDED_IPS),
   destinations: ipList(env.WAN_DESTINATIONS),
