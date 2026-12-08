@@ -176,6 +176,8 @@ test('reads client names from every UniFi client list that answers', async () =>
       return send({ offset: 0, limit: 200, count: 2, totalCount: 2, data: [
         { type: 'WIRED', name: 'NAS', ipAddress: '192.168.1.9', macAddress: 'aa' },
         { type: 'WIRELESS', name: 'Johans telefon', ipAddress: '192.168.1.31', macAddress: 'bb' },
+        // A client without an alias is named by its MAC address; it must not hide the alias from the classic list.
+        { type: 'WIRED', name: 'AC:DE:48:00:11:22', ipAddress: '192.168.1.50', macAddress: 'AC:DE:48:00:11:22' },
       ] });
     }
     if (request.url === '/proxy/network/api/s/default/rest/user') {
@@ -183,6 +185,7 @@ test('reads client names from every UniFi client list that answers', async () =>
         { mac: 'cc', name: 'Skrivare', last_ip: '192.168.1.50' },
         { mac: 'bb', hostname: 'android-123', last_ip: '192.168.1.31' },
         { mac: 'dd', hostname: 'Gammal', last_ip: '192.168.1.9' },
+        { mac: 'ee', name: 'ac-de-48-00-11-33', hostname: 'Kamera', last_ip: '192.168.1.60' },
       ] });
     }
     response.statusCode = 404;
@@ -199,7 +202,7 @@ test('reads client names from every UniFi client list that answers', async () =>
     assert.equal(status.sources.active.ok, false);
     assert.equal(status.sources.integration.named, 2);
     assert.deepEqual(Object.fromEntries(names), {
-      '192.168.1.9': 'NAS', '192.168.1.31': 'Johans telefon', '192.168.1.50': 'Skrivare',
+      '192.168.1.9': 'NAS', '192.168.1.31': 'Johans telefon', '192.168.1.50': 'Skrivare', '192.168.1.60': 'Kamera',
     });
   } finally {
     server.close();
