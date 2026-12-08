@@ -84,3 +84,31 @@ test('names from UniFi rank below the config and file but above names from logs'
   assert.equal(openDevices(store.database).nameOf('192.168.1.30'), 'Köks-iPad');
   store.close();
 });
+
+test('prune forgets learned names that have not been seen for a long time, but never configured names', () => {
+  const store = openStore(':memory:');
+  const day = 86_400_000;
+  const now = Date.now();
+  const devices = openDevices(store.database, { names: '192.168.1.20=Laptop' });
+  devices.remember('192.168.1.20', 'Gammal logg', now - 200 * day);
+  devices.remember('192.168.1.30', 'Gammal UniFi', now - 200 * day, { source: 'unifi' });
+  devices.remember('192.168.1.31', 'Gammal logg 2', now - 100 * day);
+  devices.remember('192.168.1.40', 'Ny', now - day);
+  devices.remember('192.168.1.41', 'Ny UniFi', now - day, { source: 'unifi' });
+
+  assert.equal(devices.prune(now - 90 * day), 3);
+  assert.equal(devices.nameOf('192.168.1.20'), 'Laptop');
+  assert.equal(devices.nameOf('192.168.1.30'), null);
+  assert.equal(devices.nameOf('192.168.1.31'), null);
+  assert.equal(devices.nameOf('192.168.1.40'), 'Ny');
+  assert.equal(devices.nameOf('192.168.1.41'), 'Ny UniFi');
+  const reopened = openDevices(store.database);
+  assert.equal(reopened.nameOf('192.168.1.30'), null, 'also gone from disk');
+  assert.equal(reopened.nameOf('192.168.1.40'), 'Ny');
+  assert.equal(devices.prune(now - 90 * day), 0);
+
+  // A forgotten device that shows up again gets its name back.
+  devices.remember('192.168.1.31', 'Tillbaka', now);
+  assert.equal(devices.nameOf('192.168.1.31'), 'Tillbaka');
+  store.close();
+});

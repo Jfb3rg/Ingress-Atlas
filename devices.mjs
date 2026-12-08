@@ -84,6 +84,19 @@ export function openDevices(database, { names = '', file = null, deviceLimit = 4
     }
   }
 
+  // Forgets learned names for addresses that have not been seen since `before`, in memory and on disk.
+  // Names from DEVICE_NAMES and devices.txt are never touched.
+  const forget = [database.prepare('DELETE FROM device_names WHERE seen < ?'),
+    database.prepare('DELETE FROM device_names_unifi WHERE seen < ?')];
+  function prune(before) {
+    let removed = 0;
+    for (const names of [learned, fromUniFi]) {
+      for (const [ip, known] of names) if (known.seen < before) names.delete(ip);
+    }
+    for (const statement of forget) removed += Number(statement.run(before).changes);
+    return removed;
+  }
+
   function nameOf(ip) {
     readFile();
     return configured.get(ip) ?? fileNames.get(ip) ?? fromUniFi.get(ip)?.name ?? learned.get(ip)?.name ?? null;
@@ -116,5 +129,5 @@ export function openDevices(database, { names = '', file = null, deviceLimit = 4
     }));
   }
 
-  return { remember, nameOf, summary };
+  return { remember, nameOf, summary, prune };
 }

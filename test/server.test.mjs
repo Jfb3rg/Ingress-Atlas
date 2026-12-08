@@ -524,3 +524,159 @@ describe('UniFi API', () => {
     }
   });
 });
+
+function freeUdpPort() {
+  return new Promise(resolve => {
+    const probe = createSocket('udp4');
+    probe.bind(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+function sendUdp(port, message) {
+  const sender = createSocket('udp4');
+  return new Promise(resolve => sender.send(message, port, '127.0.0.1', () => { sender.close(); resolve(); }));
+}
+async function waitFor(read, ready) {
+  let value;
+  for (let i = 0; i < 60; i++) {
+    value = await read();
+    if (ready(value)) return value;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return value;
+}
+const ipfixWords = (...values) => Buffer.from(values.flatMap(value => [value >> 8, value & 255]));
+const ipfixSet = (id, payload) => Buffer.concat([ipfixWords(id, payload.length + 4), payload]);
+function ipfixMessage(...sets) {
+  const size = sets.reduce((length, part) => length + part.length, 16);
+  return Buffer.concat([ipfixWords(10, size, 0, 0, 0, 0, 0, 7), ...sets]);
+}
+
+describe('mottagning från routern', () => {
+  test('en brandväggsrad via syslog sparas och syns i API:t och /health', async () => {
+    const syslogPort = await freeUdpPort();
+    const server = await realServer(folder(), { SYSLOG_PORT: String(syslogPort) });
+    try {
+      await sendUdp(syslogPort, 'Dec 06 10:00:00 ucg CEF:0|Ubiquiti|UniFi Network|11|203|Blocked by Firewall|4|' +
+        'src=45.33.32.156 dst=192.168.1.20 dpt=22 proto=TCP UNIFIdirection=incoming');
+      const health = await waitFor(async () => (await server.get('/health')).body, body => body.stored === 1);
+      assert.equal(health.received, 1);
+      assert.equal(health.stored, 1);
+      assert.ok(health.lastSeen > 0);
+      assert.equal(health.latestStored, health.lastSeen);
+      const { body } = await server.get('/api/overview?period=15m');
+      assert.equal(body.totals.count, 1);
+      assert.equal(body.totals.blocked, 1);
+      assert.equal(body.events[0].remote, '45.33.32.156');
+      assert.equal(body.events[0].port, 22);
+      assert.equal(body.received, 1);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test('paket från andra adresser än routern ignoreras', async () => {
+    const syslogPort = await freeUdpPort();
+    const server = await realServer(folder(), { SYSLOG_PORT: String(syslogPort), GATEWAY_IP: '127.0.0.2' });
+    try {
+      await sendUdp(syslogPort, 'CEF:0|Ubiquiti|UniFi Network|11|203|Blocked by Firewall|4|src=8.8.8.8 dst=192.168.1.1');
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const { body } = await server.get('/health');
+      assert.equal(body.received, 0);
+      assert.equal(body.stored, 0);
+      assert.equal(body.latestStored, null);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test('IPFIX-flöden sparas som Trafikflöde (unknown)', async () => {
+    const ipfixPort = await freeUdpPort();
+    const server = await realServer(folder(), { IPFIX_PORT: String(ipfixPort) });
+    try {
+      const template = ipfixSet(2, ipfixWords(256, 5, 8, 4, 12, 4, 4, 1, 11, 2, 2, 4));
+      const data = ipfixSet(256, Buffer.from([192, 168, 1, 20, 8, 8, 8, 8, 6, 1, 187, 0, 0, 0, 3]));
+      await sendUdp(ipfixPort, ipfixMessage(template, data));
+      const health = await waitFor(async () => (await server.get('/health')).body, body => body.flowEvents > 0);
+      assert.equal(health.flowPackets, 1);
+      assert.equal(health.flowEvents, 1);
+      const { body } = await server.get('/api/overview?period=15m&action=unknown');
+      assert.equal(body.totals.flows, 1);
+      assert.equal(body.events[0].action, 'unknown');
+      assert.equal(body.events[0].kind, 'flow');
+      assert.equal(body.events[0].remote, '8.8.8.8');
+      assert.equal(body.events[0].local, '192.168.1.20');
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test('/debug/unifi och /health säger att UniFi-API:t är avstängt utan nyckel', async () => {
+    const server = await realServer(folder());
+    try {
+      assert.deepEqual((await server.get('/health')).body.unifiApi, { enabled: false });
+      assert.deepEqual((await server.get('/debug/unifi')).body,
+        { enabled: false, sample: null, skippedSample: null, clientSample: null });
+    } finally {
+      await server.stop();
+    }
+  });
+});
+
+describe('automatisk städning', () => {
+  test('rensar gamla enhetsnamn och UniFi-rader och krymper databasen vid start', async () => {
+    const dir = folder();
+    const path = join(dir, 'atlas.sqlite');
+    // Start once so every table exists, then fill it with old data.
+    await (await realServer(dir)).stop();
+    const database = new DatabaseSync(path);
+    const now = Date.now();
+    const filler = 'x'.repeat(500);
+    const add = database.prepare("INSERT INTO events (ts, source, kind, label, action, direction, peer) VALUES (?, ?, 'firewall', ?, 'blocked', 'inbound', ?)");
+    database.exec('BEGIN');
+    for (let i = 0; i < 6000; i++) add.run(now - 40 * day, '203.0.113.1', filler, '203.0.113.1');
+    add.run(now - 60_000, '203.0.113.2', 'kvar', '203.0.113.2');
+    database.exec('COMMIT');
+    const name = database.prepare('INSERT INTO device_names (ip, name, seen) VALUES (?, ?, ?)');
+    name.run('192.168.1.10', 'Borta sedan länge', now - 200 * day);
+    name.run('192.168.1.11', 'Sedd nyss', now - day);
+    database.prepare('INSERT INTO device_names_unifi (ip, name, seen) VALUES (?, ?, ?)').run('192.168.1.12', 'Gammal', now - 200 * day);
+    const flow = database.prepare('INSERT INTO unifi_flows (id, hits, ts) VALUES (?, 1, ?)');
+    flow.run('gammal', now - 40 * day);
+    flow.run('ny', now - 60_000);
+    database.close();
+    const bytesBefore = (await import('node:fs')).statSync(path).size;
+
+    const server = await realServer(dir);
+    const { body } = await server.get('/health');
+    await server.stop();
+    const { maintenance } = body;
+    assert.ok(maintenance.lastRun > 0 && maintenance.lastTidy > 0);
+    assert.equal(maintenance.lastError, null);
+    assert.equal(maintenance.removed, 6000);
+    assert.equal(maintenance.unifiFlows, 1);
+    assert.equal(maintenance.names, 2);
+    assert.equal(maintenance.vacuumed, true);
+    assert.ok(maintenance.freedBytes > 2_000_000);
+    assert.ok(maintenance.databaseBytes < bytesBefore / 4);
+
+    const after = new DatabaseSync(path);
+    assert.deepEqual(after.prepare('SELECT source FROM events').all().map(row => row.source), ['203.0.113.2']);
+    assert.deepEqual(after.prepare('SELECT ip FROM device_names').all().map(row => row.ip), ['192.168.1.11']);
+    assert.equal(after.prepare('SELECT COUNT(*) AS n FROM device_names_unifi').get().n, 0);
+    assert.deepEqual(after.prepare('SELECT id FROM unifi_flows').all().map(row => row.id), ['ny']);
+    after.close();
+  });
+
+  test('demoläget visar underhållet utan filstorlek', async () => {
+    const server = await start({ DEMO_MODE: '1' });
+    const { maintenance } = (await server.get('/health')).body;
+    await server.stop();
+    assert.ok(maintenance.lastRun > 0);
+    assert.equal(maintenance.lastTidy, null);
+    assert.equal(maintenance.databaseBytes, null);
+    assert.equal(maintenance.lastError, null);
+  });
+});

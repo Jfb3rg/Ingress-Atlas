@@ -85,9 +85,31 @@ export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batc
       throw error;
     }
   }
+  const pragma = name => Number(Object.values(database.prepare('PRAGMA ' + name).get())[0]);
+  // Database file size in bytes, including pages that are free but not yet given back to the disk.
+  function size() {
+    return pragma('page_count') * pragma('page_size');
+  }
+  // Keeps the database file small and quick: lets SQLite refresh its query statistics, empties the write-ahead log
+  // and rebuilds the file (VACUUM) when at least minFreeRatio of it is free space left behind by deleted rows.
+  function tidy({ minFreeRatio = 0.25, minFreeBytes = 1 << 20 } = {}) {
+    flush();
+    database.exec('PRAGMA optimize');
+    const pages = pragma('page_count');
+    const free = pragma('freelist_count');
+    const freeBytes = free * pragma('page_size');
+    const before = size();
+    let vacuumed = false;
+    if (pages && free / pages >= minFreeRatio && freeBytes >= minFreeBytes) {
+      database.exec('VACUUM');
+      vacuumed = true;
+    }
+    database.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    return { vacuumed, freedBytes: vacuumed ? before - size() : 0, bytes: size() };
+  }
   function close() {
     flush();
     database.close();
   }
-  return { database, save, flush, compact, close };
+  return { database, save, flush, compact, tidy, size, close };
 }

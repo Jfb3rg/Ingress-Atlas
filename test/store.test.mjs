@@ -51,3 +51,37 @@ test('folds old flows into hourly rows and keeps recent flows and other events i
   assert.equal(total(), 10);
   store.close();
 });
+
+test('tidy shrinks the database file once many rows are deleted, and leaves a full file alone', async () => {
+  const { mkdtempSync, rmSync, statSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const folder = mkdtempSync(join(tmpdir(), 'atlas-store-'));
+  try {
+    const path = join(folder, 'atlas.sqlite');
+    const store = openStore(path, { retentionDays: 1, batchSize: 10_000 });
+    const now = Date.now();
+    const filler = 'x'.repeat(500);
+    for (let i = 0; i < 6000; i++) store.save({ ...flow('8.8.8.8'), kind: 'firewall', label: filler }, now - 2 * 86_400_000);
+    for (let i = 0; i < 100; i++) store.save({ ...flow('1.1.1.1'), kind: 'firewall', label: filler }, now);
+    store.flush();
+    const untouched = store.tidy();
+    assert.equal(untouched.vacuumed, false, 'nothing is free yet');
+    const full = store.size();
+    assert.ok(full > 3_000_000);
+
+    assert.equal(store.compact(now).removed, 6000);
+    assert.equal(store.size(), full, 'deleting rows alone does not shrink the file');
+    const tidied = store.tidy();
+    assert.equal(tidied.vacuumed, true);
+    assert.ok(tidied.freedBytes > 2_000_000);
+    assert.equal(tidied.bytes, store.size());
+    assert.ok(store.size() < full / 4);
+    assert.equal(store.database.prepare('SELECT COUNT(*) AS n FROM events').get().n, 100);
+    assert.equal(statSync(path + '-wal', { throwIfNoEntry: false })?.size ?? 0, 0, 'the write-ahead log is emptied');
+    assert.equal(store.tidy().vacuumed, false, 'a second run has nothing to do');
+    store.close();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

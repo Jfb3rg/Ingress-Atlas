@@ -68,6 +68,8 @@ const devices = openDevices(database, {
   // The geo folder is the one Unraid maps to appdata, so the names file can be edited there.
   file: env.DEVICE_NAMES_FILE ?? (demo ? null : join(env.GEO_DIR ?? data, 'devices.txt')),
 });
+// Remembers which UniFi flows are already counted; also pruned when the API key is removed later.
+const unifiSeen = seenTable(database, days);
 const scope = "ts >= ? AND (? = 'all' OR action = ?)";
 const remote = 'COALESCE(peer, source)';
 const stats = database.prepare([
@@ -93,15 +95,6 @@ const ranking = Object.fromEntries(Object.entries({country: 'country', port: 'po
   database.prepare('SELECT ' + field + ' AS label, SUM(hits) AS count FROM events WHERE ' + scope + ' AND ' +
     field + ' IS NOT NULL GROUP BY ' + field + ' ORDER BY count DESC, label LIMIT 6'),
 ]));
-function compact() {
-  try {
-    store.compact();
-  } catch (error) {
-    console.error('SQLite-underhåll:', error.message);
-  }
-}
-compact();
-setInterval(compact, 3_600_000).unref();
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
     store.close();
@@ -269,7 +262,7 @@ if (!demo && unifiKey) {
     ...connection,
     backfillMs: days * 86_400_000,
     pauseMs: 250,
-    seen: seenTable(database, days),
+    seen: unifiSeen,
     onEvent(raw, ts, hits) {
       const event = classifyFlow(raw, options);
       if (!event) return false;
@@ -326,6 +319,8 @@ function overview(period, action, page) {
     points: mapped.all(...query).map(enrich).filter(event => event.lat !== null && event.lon !== null),
     rankings,
   };
+  // Pages beyond the first are cached too, so drop expired entries before the cache can grow large.
+  if (overviews.size >= 200) sweep(overviews, now);
   overviews.set(key, { value, until: now + (window > day ? 45_000 : window === day ? 15_000 : period === '1h' ? 3_000 : 0) });
   return value;
 }
@@ -366,6 +361,39 @@ function hostDetails(ip, offset) {
   return value;
 }
 
+// Automatic cleanup, once at start and then every hour: expired events, hourly folding of old flows, UniFi dedupe
+// rows and device names nobody has seen for a long time. Once a day the database file is also tidied and shrunk.
+// Names stay for at least 90 days, so a device that is away for a while keeps its name.
+const nameDays = Math.max(days, 90);
+const maintenance = { lastRun: null, lastTidy: null, removed: 0, folded: 0, unifiFlows: 0, names: 0,
+  vacuumed: false, freedBytes: 0, databaseBytes: null, lastError: null };
+function sweep(cache, now) {
+  for (const [key, entry] of cache) if (entry.until <= now) cache.delete(key);
+}
+function maintain(now = Date.now()) {
+  try {
+    const { removed, folded } = store.compact(now);
+    const unifiFlows = Number(unifiSeen.prune(now).changes);
+    const names = devices.prune(now - nameDays * day);
+    Object.assign(maintenance, { lastRun: now, removed, folded, unifiFlows, names, lastError: null });
+    if (!demo && (maintenance.lastTidy === null || now - maintenance.lastTidy >= day)) {
+      const { vacuumed, freedBytes } = store.tidy();
+      Object.assign(maintenance, { lastTidy: now, vacuumed, freedBytes });
+    }
+    maintenance.databaseBytes = demo ? null : store.size();
+    if (removed + folded + unifiFlows + names) {
+      console.log('Underhåll: ' + removed + ' gamla händelser bort, ' + folded + ' flöden ihopslagna per timme, ' +
+        unifiFlows + ' UniFi-rader och ' + names + ' enhetsnamn rensade');
+    }
+  } catch (error) {
+    maintenance.lastError = error.message;
+    console.error('SQLite-underhåll:', error.message);
+  }
+  for (const cache of [overviews, toplistCache, deviceViews, hostViews]) sweep(cache, now);
+}
+maintain();
+setInterval(maintain, 3_600_000).unref();
+
 function json(response, value, status = 200) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   response.end(JSON.stringify(value));
@@ -383,6 +411,7 @@ createServer((request, response) => {
     return json(response, {
       ok: true, version, revision: env.BUILD_REVISION ?? 'local', demo, geoSource, asnSource,
       retentionDays: days, latestStored: mostRecent.get().time, ...intake, notifications: notifier.status, unifiApi: unifiStatus(),
+      maintenance,
     });
   }
   if (url.pathname === '/debug/syslog') return json(response, { received, stored, unparsed });
