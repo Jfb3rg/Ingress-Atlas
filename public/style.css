@@ -267,3 +267,44 @@ dialog .host-action:hover{background:var(--pressed-bg);color:var(--strong)}
   .host-section,.host-actions,.host-note{padding-inline:12px}
 }
 @media(pointer:coarse){.host-action{padding:8px 13px}}
+/* Trends and the map's per-country view. */
+.map-head{flex-wrap:wrap}
+.map-head>div{display:flex;align-items:baseline;gap:10px}
+.map-mode{padding:3px}
+.map-mode button{padding:4px 10px;font-size:12px}
+.map[data-mode=countries] #arcs,.map[data-mode=countries] .map-marker{display:none}
+.country-route{fill:none;stroke:var(--orange);stroke-width:calc(1 * var(--map-inverse-zoom,1));opacity:.3;pointer-events:none}
+.country-bubble{cursor:pointer;outline:none}
+.country-bubble circle{fill:var(--orange);fill-opacity:.32;stroke:var(--orange);stroke-width:1.5}
+.country-bubble.ips circle{stroke:var(--purple);stroke-width:2.5}
+.country-bubble text{fill:var(--strong);stroke:var(--label-halo);stroke-width:2.5;paint-order:stroke;font-size:10px;font-weight:650;pointer-events:none}
+.country-bubble:hover circle,.country-bubble:focus-visible circle{fill-opacity:.55;stroke:var(--strong)}
+.legend i.bubble-key{width:11px;height:11px;background:color-mix(in srgb,var(--orange) 32%,transparent);border:1.5px solid var(--orange)}
+.legend i.bubble-key.ips{border:2.5px solid var(--purple);background:transparent}
+.legend[hidden]{display:none}
+.trends{margin-top:15px}
+.trends .section-head .muted{display:block}
+.trend-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:0 16px 12px}
+.trend-card{background:var(--nav-bg)}
+.trend-card small{display:block;font-size:12px;margin-top:2px}
+.trend-change{margin:2px 0 0;font-size:12px;color:var(--muted)}
+.trend-change b{font-weight:650;color:var(--text)}
+.trend-change[data-trend=up] b,td.trend-change[data-trend=up]{color:var(--orange)}
+.trend-change[data-trend=down] b,td.trend-change[data-trend=down]{color:var(--green-text)}
+.trend-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(260px,1fr);gap:14px;padding:0 16px;align-items:start}
+.trend-grid h3{font-size:13px;font-weight:650;margin:4px 0 6px}
+.trend-legend{display:flex;gap:14px;font-size:12px;margin-bottom:6px}
+.trend-legend i{display:inline-block;width:10px;height:8px;margin:0 6px 1px 0;border-radius:2px;background:var(--orange)}
+.trend-legend i.before{height:0;border-top:2px dashed var(--muted);background:none;border-radius:0;vertical-align:middle}
+.trend-chart{display:block;width:100%;height:auto;overflow:visible}
+.trend-bar{fill:var(--orange)}
+.trend-before{fill:none;stroke:var(--muted);stroke-width:2;stroke-dasharray:5 3;vector-effect:non-scaling-stroke;pointer-events:none}
+.trend-grid-line{stroke:var(--line);stroke-dasharray:2 4}
+.trend-slot{outline:none}
+.trend-slot:focus-visible .host-hit,.trend-slot:hover .host-hit{fill:var(--hover-bg)}
+.trend-countries .table-wrap{margin:0}
+.trend-countries td.num,.trend-countries th:not(:first-child){text-align:right}
+.trend-foot{padding:10px 16px 14px}
+@media(max-width:850px){.trend-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.trend-grid{grid-template-columns:1fr}}
+@media(max-width:575px){.trend-cards,.trend-grid{padding-inline:12px}.trend-foot{padding-inline:12px}}
+.map[data-mode=countries] #country-labels{opacity:.32}

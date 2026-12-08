@@ -12,6 +12,7 @@
   <script src="/theme.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/toplists.js"></script>
+  <script defer src="/trends.js"></script>
   <script defer src="/host.js"></script>
 </head>
 <body>
@@ -49,12 +50,19 @@
     </section>
     <div class="content">
       <section class="panel map-panel">
-        <header class="section-head"><h2>Världskarta</h2><span id="map-count" class="muted"></span></header>
-        <div class="map">
+        <header class="section-head map-head">
+          <div><h2>Världskarta</h2><span id="map-count" class="muted"></span></div>
+          <nav class="map-mode" aria-label="Vad kartan visar">
+            <button type="button" data-map-mode="events" aria-pressed="true">Händelser</button>
+            <button type="button" data-map-mode="countries" aria-pressed="false">Angrepp per land</button>
+          </nav>
+        </header>
+        <div class="map" id="map" data-mode="events">
           <svg id="map-view" viewBox="0 0 1000 500" role="group" tabindex="0" aria-label="Världskarta med klickbara trafikplatser. Använd plus och minus för att zooma och piltangenterna för att flytta kartan.">
             <image href="/world.svg" width="1000" height="500" aria-hidden="true"></image>
             <g id="arcs" aria-hidden="true"></g>
             <g id="country-labels" aria-hidden="true"></g>
+            <g id="country-bubbles" hidden></g>
             <g id="markers"></g>
           </svg>
           <div class="map-controls" role="group" aria-label="Kartzoom">
@@ -64,7 +72,8 @@
           </div>
           <div id="map-note" class="map-note" hidden></div>
         </div>
-        <div class="legend"><span><i></i>Blockerat</span><span><i></i>IPS-blockerat</span><span><i></i>Trafikflöde</span><span><i></i>Din region</span><a id="geo-credit" hidden href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">Geodata från DB-IP</a></div>
+        <div class="legend country-legend" hidden><span><i class="bubble-key"></i>Cirkelns storlek: antal blockeringar och IPS-larm från landet</span><span><i class="bubble-key ips"></i>Lila kant: mest IPS-larm</span><span class="muted">Visar alltid angrepp, oavsett trafikfilter</span></div>
+        <div class="legend event-legend"><span><i></i>Blockerat</span><span><i></i>IPS-blockerat</span><span><i></i>Trafikflöde</span><span><i></i>Din region</span><a id="geo-credit" hidden href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">Geodata från DB-IP</a></div>
       </section>
       <aside class="rankings" aria-label="Topplistor">
         <section class="panel ranking"><h2>Länder</h2><ol id="country"></ol></section>
@@ -72,6 +81,31 @@
         <section class="panel ranking"><h2>Externa IP-adresser</h2><ol id="source"></ol></section>
       </aside>
     </div>
+    <section class="panel trends" aria-labelledby="trends-title">
+      <header class="section-head">
+        <div><h2 id="trends-title">Trender</h2><span class="muted" id="trends-note">Blockerat och IPS-larm jämfört med perioden innan</span></div>
+      </header>
+      <div class="trend-cards" id="trend-cards"></div>
+      <div class="trend-grid">
+        <section class="trend-chart-wrap" aria-labelledby="trend-chart-title">
+          <h3 id="trend-chart-title">Angrepp över tid</h3>
+          <div class="trend-legend muted"><span><i class="now"></i>Vald period</span><span><i class="before"></i>Perioden innan</span></div>
+          <div id="trend-chart"></div>
+          <p id="trend-tip" class="host-tip" aria-live="polite"></p>
+        </section>
+        <section class="trend-countries" aria-labelledby="trend-countries-title">
+          <h3 id="trend-countries-title">Länder mot perioden innan</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Land</th><th>Angrepp</th><th>Förändring</th><th>Adresser</th></tr></thead>
+              <tbody id="trend-country-rows"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="no-trend-countries" hidden>Inga angrepp under den valda perioden.</p>
+        </section>
+      </div>
+      <p class="trend-foot muted" id="trend-foot"></p>
+    </section>
     <section class="panel threats" aria-labelledby="threats-title">
       <header class="section-head">
         <div><h2 id="threats-title">Värsta angripare</h2><span class="muted" id="threats-note">IPS-larm och blockerad trafik under vald period</span></div>

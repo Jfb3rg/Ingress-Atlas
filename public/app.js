@@ -128,6 +128,8 @@ function setMapView(zoom, x, y) {
   for (const marker of markerNodes.values()) positionMarker(marker);
   if (homeMarker) positionMarker(homeMarker);
   drawCountryLabels();
+  // trends.js draws the per-country circles and keeps them the same size on screen.
+  mapView.dispatchEvent(new CustomEvent('mapview', {detail: {...view}}));
 }
 
 function zoomMap(factor, x = view.x + mapWidth / view.zoom / 2, y = view.y + mapHeight / view.zoom / 2) {
@@ -310,6 +312,8 @@ function renderMap({home, points, geo, demo}) {
     center.setAttribute('r', events.length === 1 ? 3.8 : 5.2);
   }
 
+  // In the per-country view trends.js writes the count and the note.
+  if (get('map').dataset.mode !== 'events') return;
   get('map-count').textContent = routes.size ? format.format(routes.size) + ' rutter' : '';
   const note = get('map-note');
   note.hidden = Boolean(routes.size);

@@ -8,6 +8,7 @@ import { ipfixDecoder } from './ipfix.mjs';
 import { openStore } from './store.mjs';
 import { seenTable, unifiClients, unifiPoller } from './unifi-api.mjs';
 import { createToplists } from './toplists.mjs';
+import { createTrends } from './trends.mjs';
 import { openDevices } from './devices.mjs';
 import { createHostDetails } from './host.mjs';
 import { createNotifier, safeNotifyConfig } from './notify.mjs';
@@ -55,6 +56,7 @@ const assets = new Map([
   ['/theme.js', ['theme.js', 'text/javascript; charset=utf-8']],
   ['/toplists.js', ['toplists.js', 'text/javascript; charset=utf-8']],
   ['/host.js', ['host.js', 'text/javascript; charset=utf-8']],
+  ['/trends.js', ['trends.js', 'text/javascript; charset=utf-8']],
   ['/world.svg', ['world.svg', 'image/svg+xml']],
   ['/country-labels.json', ['country-labels.json', 'application/json; charset=utf-8']],
   ['/icon.svg', ['icon.svg', 'image/svg+xml']],
@@ -203,7 +205,9 @@ let lastFlow = null;
 if (demo) {
   const now = Date.now();
   for (let i = 0; i < 245; i++) example(i, now - (i < 45 ? i * 18_000 : 810_000 + (i - 45) * 405_000));
-  let i = 245;
+  // Older example history, so the trends have a previous week to compare with.
+  for (let i = 0; i < 700; i++) example(245 + i, now - 86_400_000 - Math.floor((i / 700) ** 1.15 * 28 * 86_400_000));
+  let i = 945;
   store.flush();
   setInterval(() => example(i++, Date.now()), 8500).unref();
 } else {
@@ -341,6 +345,19 @@ function toplists(period) {
   return value;
 }
 
+const trendSource = createTrends(database, { retentionDays: days });
+const trendViews = new Map();
+function trends(period, offset) {
+  const key = period + ':' + offset;
+  const now = Date.now();
+  const cached = trendViews.get(key);
+  if (cached && cached.until > now) return cached.value;
+  const value = trendSource.trends(windows[period], { now, offset });
+  if (trendViews.size >= 50) trendViews.delete(trendViews.keys().next().value);
+  trendViews.set(key, { value, until: now + (windows[period] > day ? 60_000 : windows[period] === day ? 15_000 : 5_000) });
+  return value;
+}
+
 const deviceViews = new Map();
 function deviceOverview(period, action) {
   const key = period + ':' + action;
@@ -413,6 +430,13 @@ createServer((request, response) => {
     });
     const list = hostile.blocklist(Date.now() - windows[period]);
     return response.end(list.length ? list.join('\n') + '\n' : '');
+  }
+  if (url.pathname === '/api/trends') {
+    const period = url.searchParams.get('period') ?? '24h';
+    const offset = Number(url.searchParams.get('tz') ?? 0);
+    if (!Object.hasOwn(windows, period)) return json(response, { error: 'Okänd period' }, 400);
+    if (!Number.isInteger(offset) || Math.abs(offset) > 14 * 60) return json(response, { error: 'Ogiltig tidszon' }, 400);
+    return json(response, { demo, period, retentionDays: days, home, ...trends(period, offset) });
   }
   if (url.pathname === '/api/host') {
     const ip = url.searchParams.get('ip')?.trim() ?? '';

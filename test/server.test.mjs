@@ -170,6 +170,21 @@ describe('demoläge (minnesdatabas)', () => {
     assert.equal((await fetch(server.base + '/toplists.js')).status, 200);
   });
 
+  test('/api/trends jämför perioden med perioden innan', async () => {
+    const { status, body } = await server.get('/api/trends?period=7d&tz=60');
+    assert.equal(status, 200);
+    assert.equal(body.period, '7d');
+    assert.deepEqual(body.home, [15, 62]);
+    assert.equal(body.timeline.length, 7);
+    assert.equal(body.comparable, true, 'demohistoriken räcker för att jämföra veckor');
+    assert.ok(body.current.hits > 0 && body.previous.hits > 0);
+    assert.ok(body.countries.length > 0 && body.countries.every(row => typeof row.lat === 'number' && row.previous !== null));
+    assert.equal((await server.get('/api/trends?period=30d')).body.comparable, false);
+    assert.equal((await server.get('/api/trends?period=2h')).status, 400);
+    assert.equal((await server.get('/api/trends?period=24h&tz=x')).status, 400);
+    assert.equal((await fetch(server.base + '/trends.js')).status, 200);
+  });
+
   test('trafikfiltret begränsar listor men inte totalsummor', async () => {
     const all = (await server.get('/api/overview?period=24h')).body;
     const { body } = await server.get('/api/overview?period=24h&action=blocked');

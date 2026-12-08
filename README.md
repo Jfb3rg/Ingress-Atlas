@@ -55,6 +55,12 @@ Läget visas längst ner i panelen och i `/health` under `unifiApi`. `/debug/uni
 
 Under kartan listas de externa adresser, länder och portar som gett IPS-larm eller blockerats under vald period. Adresser med flest IPS-larm står först. **Kopiera** bredvid en adress kopierar den, och **Kopiera blocklista** kopierar alla adresser i perioden, en per rad (eller med komma). Samma lista finns som text på `/api/blocklist.txt?period=24h` (perioder: `15m`, `1h`, `24h`, `7d`, `14d`, `30d`), till exempel för en IP-grupp i UniFi eller ett skript.
 
+## Trender och angrepp per land
+
+Panelen **Trender** jämför blockeringar och IPS-larm under vald period med perioden innan, till exempel de senaste 7 dagarna mot veckan innan. Den visar antal angrepp, IPS-larm, angripande adresser (och hur många som är nya) och länder, ett diagram där perioden innan ligger som en streckad linje, och vilka länder som ökar eller minskar. Med standardlagringen på 30 dagar går det att jämföra upp till 14 dagar; för 30 dagar mot 30 dagar behöver `RETENTION_DAYS` vara minst 60. Samma data finns som JSON på `/api/trends?period=7d`.
+
+Ovanför världskartan kan du växla till **Angrepp per land**. Då visas en cirkel per land, större ju fler angrepp, med en linje hem. Klicka på en cirkel för siffrorna och jämförelsen med perioden innan.
+
 ## Pushaviseringar till mobilen
 
 Appen kan skicka en avisering till din telefon via [ntfy](https://ntfy.sh), en gratis app för iPhone och Android. Det är av tills du fyller i ett ämne.
