@@ -1,6 +1,7 @@
 import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
 import { publicIP } from './unifi.mjs';
+import { cleanName } from './devices.mjs';
 
 // Reads blocked traffic from the UniFi Network application on the gateway (the "Flows" view under Insights).
 // Syslog and NetFlow from a UCG rarely say whether a connection was blocked, but the controller keeps that record.
@@ -275,7 +276,8 @@ export function unifiPoller({ url, apiKey, site = 'default', verifyTls = false, 
 // The name UniFi shows for a client: the alias set in UniFi first, then the name the device reports itself.
 function clientName(client) {
   for (const value of [client?.name, client?.display_name, client?.hostname, client?.oui_name]) {
-    const name = typeof value === 'string' ? value.trim() : '';
+    // Clients without an alias are often named by their MAC address; skip that and try the next field.
+    const name = typeof value === 'string' ? cleanName(value) : null;
     if (name) return name;
   }
   return null;

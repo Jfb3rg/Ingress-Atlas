@@ -4,9 +4,16 @@ import { isIP } from 'node:net';
 // The home side of a stored row: the client that sent outbound traffic or received inbound traffic.
 export const localSide = "CASE direction WHEN 'outbound' THEN source ELSE destination END";
 
+// UniFi uses the hardware (MAC) address as the name of a client that has no alias or hostname.
+export function isMac(value) {
+  return /^(?:[\da-f]{2}([:-]))(?:[\da-f]{2}\1){4}[\da-f]{2}$|^[\da-f]{4}\.[\da-f]{4}\.[\da-f]{4}$|^[\da-f]{12}$/i
+    .test(String(value ?? '').trim());
+}
+
+// A usable device name: no control characters, at most 80 characters, and not just an IP or MAC address.
 export function cleanName(value) {
   const name = String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-  return name && !isIP(name) ? name : null;
+  return name && !isIP(name) && !isMac(name) ? name : null;
 }
 
 // Reads "192.168.1.20=Laptop" pairs separated by commas, semicolons or new lines. "#" starts a comment.
@@ -59,14 +66,20 @@ export function openDevices(database, { names = '', file = null, deviceLimit = 4
   database.exec('CREATE TABLE IF NOT EXISTS device_names (ip TEXT PRIMARY KEY, name TEXT NOT NULL, seen INTEGER NOT NULL)');
   const upsert = database.prepare('INSERT INTO device_names (ip, name, seen) VALUES (?, ?, ?) ' +
     'ON CONFLICT(ip) DO UPDATE SET name = excluded.name, seen = excluded.seen');
-  const learned = new Map(database.prepare('SELECT ip, name, seen FROM device_names').all()
-    .map(row => [row.ip, { name: row.name, seen: row.seen }]));
+  // Earlier versions could store a MAC address as the name; such rows are dropped so a real name can take over.
+  const usable = rows => rows.filter(row => cleanName(row.name)).map(row => [row.ip, { name: row.name, seen: row.seen }]);
+  const dropMacs = table => {
+    const remove = database.prepare('DELETE FROM ' + table + ' WHERE ip = ?');
+    for (const row of database.prepare('SELECT ip, name FROM ' + table).all()) if (!cleanName(row.name)) remove.run(row.ip);
+  };
+  dropMacs('device_names');
+  const learned = new Map(usable(database.prepare('SELECT ip, name, seen FROM device_names').all()));
   // Names from the UniFi client list rank above names picked out of log lines.
   database.exec('CREATE TABLE IF NOT EXISTS device_names_unifi (ip TEXT PRIMARY KEY, name TEXT NOT NULL, seen INTEGER NOT NULL)');
   const upsertUniFi = database.prepare('INSERT INTO device_names_unifi (ip, name, seen) VALUES (?, ?, ?) ' +
     'ON CONFLICT(ip) DO UPDATE SET name = excluded.name, seen = excluded.seen');
-  const fromUniFi = new Map(database.prepare('SELECT ip, name, seen FROM device_names_unifi').all()
-    .map(row => [row.ip, { name: row.name, seen: row.seen }]));
+  dropMacs('device_names_unifi');
+  const fromUniFi = new Map(usable(database.prepare('SELECT ip, name, seen FROM device_names_unifi').all()));
 
   // Remembers a name for a local address: from a log line by default, or from the UniFi client list.
   function remember(ip, value, now = Date.now(), { source = 'log' } = {}) {

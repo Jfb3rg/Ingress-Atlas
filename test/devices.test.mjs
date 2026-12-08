@@ -112,3 +112,31 @@ test('prune forgets learned names that have not been seen for a long time, but n
   assert.equal(devices.nameOf('192.168.1.31'), 'Tillbaka');
   store.close();
 });
+
+test('never uses a MAC address as a device name and drops stored ones', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'atlas-mac-'));
+  try {
+    const path = join(folder, 'atlas.sqlite');
+    let store = openStore(path);
+    let devices = openDevices(store.database);
+    devices.remember('192.168.1.5', 'Laptop', Date.now(), { source: 'unifi' });
+    devices.remember('192.168.1.6', 'aa:bb:cc:dd:ee:ff', Date.now(), { source: 'unifi' });
+    devices.remember('192.168.1.7', 'AABB.CCDD.EEFF');
+    assert.equal(devices.nameOf('192.168.1.6'), null);
+    assert.equal(devices.nameOf('192.168.1.7'), null);
+    // A MAC name written by an older version is removed at start, so the real name can take its place.
+    store.database.prepare('INSERT INTO device_names_unifi (ip, name, seen) VALUES (?, ?, ?)').run('192.168.1.8', 'AA-BB-CC-DD-EE-01', Date.now());
+    store.database.prepare('INSERT INTO device_names (ip, name, seen) VALUES (?, ?, ?)').run('192.168.1.9', 'aabbccddee02', Date.now());
+    store.close();
+    store = openStore(path);
+    devices = openDevices(store.database);
+    assert.equal(devices.nameOf('192.168.1.5'), 'Laptop');
+    assert.equal(devices.nameOf('192.168.1.8'), null);
+    assert.equal(devices.nameOf('192.168.1.9'), null);
+    assert.equal(store.database.prepare('SELECT COUNT(*) AS n FROM device_names_unifi').get().n, 1);
+    assert.equal(store.database.prepare('SELECT COUNT(*) AS n FROM device_names').get().n, 0);
+    store.close();
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
