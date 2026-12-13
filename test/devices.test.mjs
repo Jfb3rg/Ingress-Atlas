@@ -140,3 +140,24 @@ test('never uses a MAC address as a device name and drops stored ones', () => {
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('sums upload and download per device and can rank devices by data volume', () => {
+  const store = openStore(':memory:');
+  const devices = openDevices(store.database);
+  const now = Date.now();
+  const flow = (source, destination, direction, upload, download) => store.save({
+    source, destination, peer: direction === 'outbound' ? destination : source, direction, action: 'unknown', kind: 'flow',
+    upload, download,
+  }, now);
+  for (let i = 0; i < 5; i++) flow('192.168.1.20', '8.8.8.8', 'outbound', 100, 1000);
+  flow('192.168.1.57', '9.9.9.9', 'outbound', 4_000_000_000, 2000);
+  flow('8.8.4.4', '192.168.1.57', 'inbound', 10, 500);
+  store.flush();
+  const byEvents = devices.summary(now - 60_000);
+  assert.deepEqual(byEvents.map(device => [device.ip, device.upload, device.download]), [
+    ['192.168.1.20', 500, 5000],
+    ['192.168.1.57', 4_000_000_010, 2500],
+  ]);
+  assert.deepEqual(devices.summary(now - 60_000, 'all', 'data').map(device => device.ip), ['192.168.1.57', '192.168.1.20']);
+  store.close();
+});

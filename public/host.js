@@ -20,6 +20,8 @@
     }
   };
   const count = (value, one, many) => format.format(value) + ' ' + (value === 1 ? one : many);
+  // formatBytes comes from app.js, which loads first.
+  const volume = row => row.upload || row.download ? '↑ ' + formatBytes(row.upload) + ' · ↓ ' + formatBytes(row.download) : null;
 
   function element(tag, value, className) {
     const item = document.createElement(tag);
@@ -86,7 +88,8 @@
     const chart = svg('svg', {viewBox: '0 0 ' + width + ' ' + height, class: 'host-chart', role: 'img'});
     const tip = get('host-tip');
     const describe = row => dayName.format(row.day) + ': ' + count(row.count, 'händelse', 'händelser') +
-      (row.hostile ? ', varav ' + format.format(row.hostile) + ' blockerade eller IPS' : '');
+      (row.hostile ? ', varav ' + format.format(row.hostile) + ' blockerade eller IPS' : '') +
+      (volume(row) ? ' (' + volume(row) + ')' : '');
     chart.setAttribute('aria-label', 'Trafik per dag de senaste ' + days.length + ' dagarna. Mest: ' + format.format(top) + ' händelser på en dag.');
     chart.append(svg('line', {x1: 0, x2: width, y1: height - .5, y2: height - .5, class: 'host-axis'}));
     days.forEach((row, index) => {
@@ -176,6 +179,9 @@
       'Först sedd': data.first ? stamp.format(data.first) : null,
       'Senast sedd': data.last ? stamp.format(data.last) : null,
       'Händelser': format.format(data.count) + (data.flows ? ' (' + count(data.flows, 'trafikflöde', 'trafikflöden') + ')' : ''),
+      'Datamängd': volume(data) && (local
+        ? formatBytes(data.upload) + ' uppladdat · ' + formatBytes(data.download) + ' nedladdat'
+        : formatBytes(data.upload) + ' skickat dit · ' + formatBytes(data.download) + ' hämtat därifrån'),
       'Riktning': data.count ? format.format(data.outbound) + ' utgående · ' + format.format(data.inbound) + ' inkommande' : null,
       'Blockerat': format.format(data.blocked),
       'IPS-larm': format.format(data.ips),
@@ -191,12 +197,13 @@
       sections.push(list('Tjänster (portar)', data.ports, row => ['Port ' + row.port + (row.protocol ? '/' + row.protocol : ''),
         row.blocked || row.ips ? hostileText(row) : null], 'Inga portar sparade.'));
       sections.push(list('Externa adresser', data.partners, row => [hostButton(row.address),
-        [row.network, country(row.country)].filter(Boolean).join(' · ') || null], 'Ingen trafik sparad.'));
+        [row.network, country(row.country), volume(row)].filter(Boolean).join(' · ') || null], 'Ingen trafik sparad.'));
       sections.push(list('Blockerat mot enheten', data.attackers, row => [hostButton(row.address),
         [hostileText(row), country(row.country)].filter(Boolean).join(' · ')], 'Inget blockerat mot den här enheten.'));
     } else {
       sections.push(list('Enheter hemma som berörts', data.partners, row => [hostButton(row.address, row.name ?? row.address),
-        [row.name ? row.address : null, hostileText(row) || null].filter(Boolean).join(' · ') || null], 'Har inte nått någon enhet hemma.'));
+        [row.name ? row.address : null, hostileText(row) || null, volume(row)].filter(Boolean).join(' · ') || null],
+        'Har inte nått någon enhet hemma.'));
       sections.push(list('Portar', data.ports, row => ['Port ' + row.port + (row.protocol ? '/' + row.protocol : ''),
         row.blocked || row.ips ? hostileText(row) : null], 'Inga portar sparade.'));
     }
@@ -205,7 +212,7 @@
       'Inga IPS-larm eller blockeringsregler.'));
     get('host-sections').replaceChildren(...sections);
     get('host-note').textContent = 'Visar de senaste ' + data.retentionDays + ' dagarna.' +
-      (local ? ' Datamängd i byte sparas inte, så trafiken räknas i händelser och flöden.' : '');
+      ' Datamängd (↑ upp, ↓ ned) räknas från IPFIX-flöden.';
     get('host-body').hidden = false;
   }
 

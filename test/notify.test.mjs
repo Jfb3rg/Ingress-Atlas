@@ -131,3 +131,43 @@ test('fel från ntfy stoppar inte appen och syns i status', async () => {
   assert.equal(notifier.status.failed, 1);
   assert.equal(notifier.status.lastError, 'ntfy svarade 403');
 });
+
+test('en enhet som laddar upp mycket inom fönstret ger ett uppladdningslarm med enhetens namn', async () => {
+  const sent = [];
+  const send = async (url, init) => {
+    sent.push(JSON.parse(init.body));
+    return { ok: true, status: 200 };
+  };
+  const config = notifyConfig({ NTFY_TOPIC: 'atlas-test', NOTIFY_UPLOAD_MB: '1000', NOTIFY_UPLOAD_MINUTES: '30' });
+  const notifier = createNotifier(config, { send, log() {}, nameOf: ip => ip === '192.168.1.57' ? 'NAS' : null });
+  const upload = (bytes, time, extra = {}) => notifier.observe({ kind: 'flow', action: 'unknown', direction: 'outbound',
+    source: '192.168.1.57', destination: '8.8.8.8', peer: '8.8.8.8', upload: bytes, download: 0, ...extra },
+  { country: 'US', network: 'Exempelnät' }, time);
+  // 600 MB, then 31 minutes later 600 MB more: never 1000 MB inside 30 minutes.
+  upload(600_000_000, 0);
+  upload(600_000_000, 31 * minute);
+  // Downloads never count.
+  notifier.observe({ kind: 'flow', direction: 'inbound', source: '8.8.8.8', destination: '192.168.1.57', peer: '8.8.8.8',
+    upload: 0, download: 5_000_000_000 }, {}, 32 * minute);
+  await settle();
+  assert.equal(sent.length, 0);
+  upload(500_000_000, 40 * minute);
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].title, 'Stor uppladdning från NAS');
+  assert.match(sent[0].message, /NAS \(192\.168\.1\.57\) har laddat upp 1,1 GB de senaste 30 min/);
+  assert.match(sent[0].message, /Senast till 8\.8\.8\.8/);
+  // Cooldown: more uploads within the hour give no new push.
+  upload(2_000_000_000, 45 * minute);
+  await settle();
+  assert.equal(sent.length, 1);
+});
+
+test('uppladdningslarmet går att stänga av med NOTIFY_UPLOAD_MB=0', async () => {
+  const { notifier, sent } = setup({ NOTIFY_UPLOAD_MB: '0' });
+  notifier.observe({ kind: 'flow', direction: 'outbound', source: '192.168.1.5', destination: '8.8.8.8', peer: '8.8.8.8',
+    upload: 9e12, download: 0 }, {}, 0);
+  await settle();
+  assert.equal(sent.length, 0);
+  assert.equal(notifyConfig({ NTFY_TOPIC: 'x' }).uploadMb, 2000);
+});

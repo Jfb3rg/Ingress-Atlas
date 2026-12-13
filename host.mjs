@@ -13,6 +13,7 @@ const totals = [
   "COALESCE(SUM((kind = 'flow') * hits), 0) AS flows,",
   "COALESCE(SUM((direction = 'inbound') * hits), 0) AS inbound,",
   "COALESCE(SUM((direction = 'outbound') * hits), 0) AS outbound,",
+  'COALESCE(SUM(upload), 0) AS upload, COALESCE(SUM(download), 0) AS download,',
   'MIN(ts) AS first, MAX(ts) AS last',
 ].join(' ');
 
@@ -47,7 +48,8 @@ export function createHostDetails(database, {
       // The other side of the traffic: external addresses for a device, home devices for an external address.
       partners: database.prepare([
         'SELECT ' + other + ' AS address, SUM(hits) AS count, SUM((action = \'blocked\') * hits) AS blocked,',
-        "SUM((kind = 'ips') * hits) AS ips, MAX(country) AS country, MAX(network) AS network, MAX(ts) AS last",
+        "SUM((kind = 'ips') * hits) AS ips, MAX(country) AS country, MAX(network) AS network, MAX(ts) AS last,",
+        'SUM(upload) AS upload, SUM(download) AS download',
         'FROM events WHERE ' + where + ' AND ' + other + ' IS NOT NULL',
         'GROUP BY ' + other + ' ORDER BY count DESC, address LIMIT ?',
       ].join(' ')),
@@ -66,7 +68,7 @@ export function createHostDetails(database, {
       timeline: database.prepare([
         'SELECT CAST((ts - ?) / ' + day + ' AS INTEGER) AS bucket, SUM(hits) AS count,',
         "SUM((action = 'blocked') * hits) AS blocked, SUM((kind = 'ips') * hits) AS ips,",
-        'SUM(' + hostile + ' * hits) AS hostile',
+        'SUM(' + hostile + ' * hits) AS hostile, SUM(upload) AS upload, SUM(download) AS download',
         'FROM events WHERE ' + where + ' GROUP BY bucket',
       ].join(' ')),
       place: database.prepare('SELECT country, city, network FROM events WHERE ' + where +
@@ -92,6 +94,7 @@ export function createHostDetails(database, {
       const row = byBucket.get(bucket);
       timeline.push({
         day: bucket * day + shift, count: row?.count ?? 0, blocked: row?.blocked ?? 0, ips: row?.ips ?? 0, hostile: row?.hostile ?? 0,
+        upload: row?.upload ?? 0, download: row?.download ?? 0,
       });
     }
     const stored = q.place.get(ip, since);

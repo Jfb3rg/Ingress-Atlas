@@ -131,10 +131,16 @@
       </div>
     </section>
     <section class="panel devices" aria-labelledby="devices-title">
-      <header class="section-head"><h2 id="devices-title">Enheter hemma</h2><span id="device-count" class="muted"></span></header>
+      <header class="section-head devices-head">
+        <div><h2 id="devices-title">Enheter hemma</h2><span id="device-count" class="muted"></span></div>
+        <nav class="device-sort" aria-label="Sortera enheter">
+          <button type="button" data-device-sort="events" aria-pressed="true">Händelser</button>
+          <button type="button" data-device-sort="data" aria-pressed="false">Datamängd</button>
+        </nav>
+      </header>
       <ul id="devices" class="device-list"></ul>
       <p class="empty" id="no-devices" hidden>Ingen trafik från dina enheter under den valda perioden.</p>
-      <p class="device-hint muted">Namn hämtas från UniFi-loggen. Enheter utan namn visas med IP-adress; ge dem namn i <code>devices.txt</code> i geo-mappen (appdata/ingress-atlas/geo) eller i variabeln <code>DEVICE_NAMES</code>.</p>
+      <p class="device-hint muted">Namn hämtas från UniFi-loggen. Enheter utan namn visas med IP-adress; ge dem namn i <code>devices.txt</code> i geo-mappen (appdata/ingress-atlas/geo) eller i variabeln <code>DEVICE_NAMES</code>. Datamängd (↑ uppladdat, ↓ nedladdat) kommer från IPFIX-flöden.</p>
     </section>
     <section class="panel history">
       <header class="section-head"><h2>Senaste händelser</h2><span id="last-seen" class="muted"></span></header>

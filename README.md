@@ -74,9 +74,10 @@ Appen kan skicka en avisering till din telefon via [ntfy](https://ntfy.sh), en g
 Du får en avisering när:
 
 - **ett IPS-larm** kommer in från UniFi (signatur, adress, land och mål), och
-- **samma adress försöker många gånger på kort tid**: som standard 20 blockerade försök eller IPS-larm inom 10 minuter.
+- **samma adress försöker många gånger på kort tid**: som standard 20 blockerade försök eller IPS-larm inom 10 minuter, och
+- **en enhet hemma laddar upp mycket på kort tid**: som standard minst 2 000 MB (2 GB) inom 60 minuter, enligt IPFIX-flödena. Ändra gränsen med `NOTIFY_UPLOAD_MB` och `NOTIFY_UPLOAD_MINUTES`; `NOTIFY_UPLOAD_MB=0` stänger av larmet. En NAS som säkerhetskopierar till molnet kan behöva en högre gräns.
 
-För att det aldrig ska bli spam skickas samma larm från samma adress högst en gång i timmen, och totalt högst 10 aviseringar per timme. Larm som hålls tillbaka räknas och nämns i nästa avisering. Gränserna ändras under **Advanced View** (`NOTIFY_SCAN_COUNT`, `NOTIFY_SCAN_MINUTES`, `NOTIFY_COOLDOWN_MINUTES`, `NOTIFY_MAX_PER_HOUR`). Kör du en egen ntfy-server, ange den i `NTFY_URL` och vid behov en token i `NTFY_TOKEN`. Inga aviseringar skickas i demoläget.
+För att det aldrig ska bli spam skickas samma larm från samma adress högst en gång i timmen, och totalt högst 10 aviseringar per timme. Larm som hålls tillbaka räknas och nämns i nästa avisering. Gränserna ändras under **Advanced View** (`NOTIFY_SCAN_COUNT`, `NOTIFY_SCAN_MINUTES`, `NOTIFY_UPLOAD_MB`, `NOTIFY_UPLOAD_MINUTES`, `NOTIFY_COOLDOWN_MINUTES`, `NOTIFY_MAX_PER_HOUR`). Kör du en egen ntfy-server, ange den i `NTFY_URL` och vid behov en token i `NTFY_TOKEN`. Inga aviseringar skickas i demoläget.
 
 Om något är fel med ntfy-inställningarna, eller om ntfy inte går att nå, startar appen ändå. Aviseringarna stängs då bara av, och felet syns i `/health` under `notifications.lastError` och i containerns logg. Skriv gärna ämnet för hand i stället för att kopiera det, eftersom kopierad text kan få osynliga tecken eller ett långt streck (–) i stället för bindestreck (-). Appen tvättar bort sådana tecken, men ntfy-appen i telefonen gör det inte. Använd bara a–z, A–Z, siffror, - och _ (inte å, ä, ö).
 
@@ -102,6 +103,8 @@ Om du vill använda **GeoLite2 City** i stället, lägg `GeoLite2-City.mmdb` i m
 ## Enheter hemma
 
 Panelen **Enheter hemma** visar vilka länder varje enhet i hemmet har trafik med, och hur mycket av den som blockerades. Med `UNIFI_API_KEY` hämtas namnen automatiskt från UniFis klientlista var tionde minut, samma namn som du ser under **Client Devices** i UniFi. Annars tas de ur UniFi-loggen (klientens alias eller namnet i meddelandet). Namnen sparas, så att de finns kvar även för IPFIX-flöden från samma IP-adress. Saknas ett namn visas IP-adressen.
+
+Med knappen **Datamängd** sorteras enheterna efter hur mycket data de skickat och tagit emot, med ↑ uppladdat och ↓ nedladdat. Siffrorna kommer från byteräknarna i NetFlow (IPFIX) och sparas även när gamla flöden slås ihop per timme. Brandväggs- och IPS-händelser från syslog har ingen datamängd. Om gatewayen bara exporterar ett urval av flöden blir summorna lägre än den verkliga trafiken, men de räcker för att se vilka enheter som drar mest. Data räknas från och med den version som införde funktionen; äldre historik visar 0 B. Detaljvyn för en enhet visar datamängd totalt, per dag och per extern adress.
 
 Du kan själv namnge enheter, och dina namn går före UniFis:
 

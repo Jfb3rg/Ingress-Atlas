@@ -147,6 +147,11 @@ dialog dl[hidden]{display:none}
 .device-name strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .device-numbers{font-size:12px;color:var(--muted);text-align:right}
 .device-blocked{display:block;color:var(--orange)}
+.device-volume{display:block;color:var(--text);font-variant-numeric:tabular-nums}
+.devices-head{flex-wrap:wrap}
+.devices-head>div{display:flex;align-items:baseline;gap:10px}
+.device-sort{padding:3px}
+.device-sort button{padding:4px 10px;font-size:12px}
 .device progress{width:100%}
 .country-chips{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0;padding:0;font-size:12px}
 .country-chips li{padding:2px 9px;border:1px solid var(--line);border-radius:999px;background:var(--base)}

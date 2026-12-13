@@ -34,3 +34,27 @@ test('keeps an exported flow without a treatment code unclassified and skips int
   assert.equal(classifyFlow(local, options), null);
   assert.deepEqual(decode(message(body).subarray(0, 21), 8123), []);
 });
+
+test('reads byte counters, including the reverse direction of a bidirectional flow', () => {
+  const decode = ipfixDecoder();
+  // octetDeltaCount (8 bytes) and reverseOctetDeltaCount (enterprise 29305, type 1).
+  const template = set(2, words(261, 4, 8, 4, 12, 4, 1, 8, 0x8001, 8, 0, 29305));
+  const counter = value => { const bytes = Buffer.alloc(8); bytes.writeBigUInt64BE(BigInt(value)); return bytes; };
+  const body = set(261, Buffer.concat([
+    Buffer.from([192,168,1,57, 8,8,8,8]), counter(5_000_000_000), counter(1200),
+    Buffer.from([8,8,4,4, 192,168,1,42]), counter(70_000), counter(300),
+  ]));
+  const [upload, download] = decode(message(template, body), 9000).map(event => classifyFlow(event, options));
+  assert.equal(upload.direction, 'outbound');
+  assert.deepEqual([upload.upload, upload.download], [5_000_000_000, 1200]);
+  assert.equal(download.direction, 'inbound');
+  assert.deepEqual([download.upload, download.download], [300, 70_000]);
+});
+
+test('a flow with only forward bytes counts the other direction as zero', () => {
+  const decode = ipfixDecoder();
+  const template = set(2, words(262, 3, 8, 4, 12, 4, 1, 4));
+  const body = set(262, Buffer.from([8,8,8,8, 192,168,1,5, 0,0,4,0]));
+  const [event] = decode(message(template, body), 9000);
+  assert.deepEqual([classifyFlow(event, options).upload, classifyFlow(event, options).download], [0, 1024]);
+});
