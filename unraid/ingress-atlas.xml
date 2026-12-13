@@ -35,4 +35,6 @@
   <Config Name="Skanningslarm: minuter" Target="NOTIFY_SCAN_MINUTES" Default="10" Mode="" Description="Tidsfönstret för skanningslarm i minuter." Type="Variable" Display="advanced" Required="false" Mask="false">10</Config>
   <Config Name="Larmpaus i minuter" Target="NOTIFY_COOLDOWN_MINUTES" Default="60" Mode="" Description="Samma larm från samma adress skickas högst en gång per så här många minuter." Type="Variable" Display="advanced" Required="false" Mask="false">60</Config>
   <Config Name="Max aviseringar per timme" Target="NOTIFY_MAX_PER_HOUR" Default="10" Mode="" Description="Taket för alla aviseringar tillsammans. Överskjutande larm räknas och nämns i nästa avisering." Type="Variable" Display="advanced" Required="false" Mask="false">10</Config>
+  <Config Name="Uppladdningslarm: MB" Target="NOTIFY_UPLOAD_MB" Default="2000" Mode="" Description="Avisera när en enhet hemma laddar upp minst så här många megabyte inom tidsfönstret (enligt IPFIX). 0 stänger av uppladdningslarm." Type="Variable" Display="advanced" Required="false" Mask="false">2000</Config>
+  <Config Name="Uppladdningslarm: minuter" Target="NOTIFY_UPLOAD_MINUTES" Default="60" Mode="" Description="Tidsfönstret för uppladdningslarm i minuter." Type="Variable" Display="advanced" Required="false" Mask="false">60</Config>
 </Container>

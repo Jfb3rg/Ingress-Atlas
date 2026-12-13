@@ -243,6 +243,12 @@ describe('demoläge (minnesdatabas)', () => {
     const blocked = await server.get('/api/devices?period=24h&action=blocked');
     assert.ok(blocked.body.devices.every(device => device.blocked === device.count));
     assert.equal((await server.get('/api/devices?period=2h')).status, 400);
+    assert.equal((await server.get('/api/devices?period=24h&sort=bytes')).status, 400);
+    const { body: byData } = await server.get('/api/devices?period=24h&sort=data');
+    assert.equal(byData.sort, 'data');
+    const volume = device => device.upload + device.download;
+    assert.ok(volume(byData.devices[0]) > 0, 'exempeldata har datamängd');
+    assert.ok(byData.devices.every((device, i, all) => i === 0 || volume(all[i - 1]) >= volume(device)));
     const { body: overview } = await server.get('/api/overview?period=24h');
     assert.ok(overview.events.every(event => event.deviceName && event.local.startsWith('192.168.1.')));
   });
@@ -395,7 +401,7 @@ describe('databas på disk', () => {
     await server.stop();
 
     const database = new DatabaseSync(file);
-    assert.deepEqual(columns(database).slice(-4), ['action', 'direction', 'peer', 'hits']);
+    assert.deepEqual(columns(database).slice(-6), ['action', 'direction', 'peer', 'hits', 'upload', 'download']);
     database.close();
 
     server = await realServer(dir);
@@ -411,7 +417,7 @@ describe('databas på disk', () => {
     await server.stop();
     const database = new DatabaseSync(join(dir, 'ny', 'atlas.sqlite'));
     assert.deepEqual(columns(database), ['id', 'ts', 'source', 'destination', 'protocol', 'port', 'kind', 'label',
-      'country', 'city', 'network', 'lon', 'lat', 'action', 'direction', 'peer', 'hits']);
+      'country', 'city', 'network', 'lon', 'lat', 'action', 'direction', 'peer', 'hits', 'upload', 'download']);
     database.close();
   });
 

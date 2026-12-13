@@ -116,20 +116,25 @@ export function openDevices(database, { names = '', file = null, deviceLimit = 4
   }
 
   const scope = "ts >= ? AND (? = 'all' OR action = ?)";
-  const perDevice = database.prepare([
+  // Devices ranked by number of events, or by data volume (upload + download) when sorting by data.
+  const perDevice = Object.fromEntries(Object.entries({
+    events: 'count DESC, ip',
+    data: 'upload + download DESC, count DESC, ip',
+  }).map(([sort, order]) => [sort, database.prepare([
     'SELECT ' + localSide + ' AS ip, SUM(hits) AS count,',
     "SUM((action = 'blocked') * hits) AS blocked, SUM((action = 'allowed') * hits) AS allowed,",
-    "SUM((action = 'unknown') * hits) AS unknown, COUNT(DISTINCT country) AS countries, MAX(ts) AS last",
-    'FROM events WHERE ' + scope + ' GROUP BY ip ORDER BY count DESC, ip LIMIT ' + deviceLimit,
-  ].join(' '));
+    "SUM((action = 'unknown') * hits) AS unknown, COUNT(DISTINCT country) AS countries, MAX(ts) AS last,",
+    'SUM(upload) AS upload, SUM(download) AS download',
+    'FROM events WHERE ' + scope + ' GROUP BY ip ORDER BY ' + order + ' LIMIT ' + deviceLimit,
+  ].join(' '))]));
   const perCountry = database.prepare([
     'SELECT ' + localSide + ' AS ip, country, SUM(hits) AS count,',
     "SUM((action = 'blocked') * hits) AS blocked",
     'FROM events WHERE ' + scope + ' AND country IS NOT NULL GROUP BY ip, country ORDER BY ip, count DESC, country',
   ].join(' '));
 
-  function summary(since, action = 'all') {
-    const devices = perDevice.all(since, action, action);
+  function summary(since, action = 'all', sort = 'events') {
+    const devices = (perDevice[sort] ?? perDevice.events).all(since, action, action);
     const wanted = new Map(devices.map(device => [device.ip, []]));
     for (const row of perCountry.all(since, action, action)) {
       const list = wanted.get(row.ip);

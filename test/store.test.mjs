@@ -85,3 +85,17 @@ test('tidy shrinks the database file once many rows are deleted, and leaves a fu
     rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('keeps upload and download bytes when flows are folded into hourly rows', () => {
+  const now = 100 * hour;
+  const store = openStore(':memory:', { flowDetailHours: 24 });
+  const old = 50 * hour;
+  store.save({ ...flow('8.8.8.8'), upload: 1000, download: 5 }, old + 10);
+  store.save({ ...flow('8.8.8.8'), upload: 2000, download: 7 }, old + 20);
+  store.save({ ...flow('8.8.8.8'), upload: -4, download: Number.NaN }, old + 30);
+  store.save(flow('8.8.8.8'), old + 40);
+  store.compact(now);
+  const rows = store.database.prepare('SELECT hits, upload, download FROM events').all().map(row => ({ ...row }));
+  assert.deepEqual(rows, [{ hits: 4, upload: 3000, download: 12 }]);
+  store.close();
+});

@@ -546,15 +546,47 @@ function hostButton(ip, text = ip) {
   return button;
 }
 
+// Decimal units (1 GB = 1000 MB), the same as the upload alert.
+const decimal = new Intl.NumberFormat('sv-SE', {maximumFractionDigits: 1});
+function formatBytes(bytes) {
+  const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB'];
+  let value = Math.max(0, Number(bytes) || 0);
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  return (unit ? decimal.format(value) : String(Math.round(value))) + '\u00a0' + units[unit];
+}
+
+const sortButtons = [...document.querySelectorAll('[data-device-sort]')];
+let deviceSort = 'events';
+try {
+  if (localStorage.getItem('ingress-atlas:deviceSort') === 'data') deviceSort = 'data';
+} catch {}
+for (const button of sortButtons) {
+  button.setAttribute('aria-pressed', String(button.dataset.deviceSort === deviceSort));
+  button.addEventListener('click', () => {
+    deviceSort = button.dataset.deviceSort;
+    for (const other of sortButtons) other.setAttribute('aria-pressed', String(other === button));
+    try {
+      localStorage.setItem('ingress-atlas:deviceSort', deviceSort);
+    } catch {}
+    void refreshDevices(revision);
+  });
+}
+
 const openDevices = new Set();
 function renderDevices(list) {
   const target = get('devices');
-  const signature = JSON.stringify(list) + [...openDevices].join(',');
+  const signature = JSON.stringify(list) + [...openDevices].join(',') + deviceSort;
   if (target.dataset.signature === signature) return;
   target.dataset.signature = signature;
   get('no-devices').hidden = list.length !== 0;
   get('device-count').textContent = list.length ? format.format(list.length) + (list.length === 1 ? ' enhet' : ' enheter') : '';
-  const top = list[0]?.count ?? 1;
+  const byData = deviceSort === 'data';
+  const amount = device => byData ? device.upload + device.download : device.count;
+  const top = Math.max(1, ...list.map(amount));
   target.replaceChildren(...list.map(device => {
     const item = element('li', undefined, 'device');
     const head = element('div', undefined, 'device-head');
@@ -564,11 +596,16 @@ function renderDevices(list) {
     const who = element('div', undefined, 'device-name');
     who.append(title, element('small', device.name ? device.ip : 'Namnlös enhet', 'network-name'));
     const meter = element('progress');
-    meter.value = device.count;
+    meter.value = amount(device);
     meter.max = top;
     meter.setAttribute('aria-hidden', 'true');
     const numbers = element('span', format.format(device.count) + ' händelser · ' +
       format.format(device.countries) + (device.countries === 1 ? ' land' : ' länder'), 'device-numbers');
+    if (device.upload || device.download) {
+      const volume = element('span', '↑ ' + formatBytes(device.upload) + ' · ↓ ' + formatBytes(device.download), 'device-volume');
+      volume.title = 'Uppladdat ' + formatBytes(device.upload) + ', nedladdat ' + formatBytes(device.download);
+      numbers.append(volume);
+    }
     if (device.blocked) numbers.append(element('span', format.format(device.blocked) + ' blockerade', 'device-blocked'));
     head.append(who, meter, numbers);
     const expanded = openDevices.has(device.ip);
@@ -602,10 +639,11 @@ function renderDevices(list) {
 
 async function refreshDevices(requested) {
   try {
-    const response = await fetch('/api/devices?period=' + period + '&action=' + action, {signal: AbortSignal.timeout(6000)});
+    const sort = deviceSort;
+    const response = await fetch('/api/devices?period=' + period + '&action=' + action + '&sort=' + sort, {signal: AbortSignal.timeout(6000)});
     if (!response.ok) return;
     const data = await response.json();
-    if (requested === revision) renderDevices(data.devices);
+    if (requested === revision && sort === deviceSort) renderDevices(data.devices);
   } catch {
     // The overview request reports connection problems.
   }

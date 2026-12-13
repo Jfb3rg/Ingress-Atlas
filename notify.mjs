@@ -45,6 +45,8 @@ export function notifyConfig(env) {
     scanMinutes: whole(env.NOTIFY_SCAN_MINUTES, 10, 1, 1440, 'NOTIFY_SCAN_MINUTES'),
     cooldownMinutes: whole(env.NOTIFY_COOLDOWN_MINUTES, 60, 1, 10_080, 'NOTIFY_COOLDOWN_MINUTES'),
     maxPerHour: whole(env.NOTIFY_MAX_PER_HOUR, 10, 1, 120, 'NOTIFY_MAX_PER_HOUR'),
+    uploadMb: whole(env.NOTIFY_UPLOAD_MB, 2000, 0, 100_000_000, 'NOTIFY_UPLOAD_MB'),
+    uploadMinutes: whole(env.NOTIFY_UPLOAD_MINUTES, 60, 1, 1440, 'NOTIFY_UPLOAD_MINUTES'),
   };
 }
 
@@ -56,6 +58,19 @@ function place(geo) {
     country = geo?.country ?? null;
   }
   return [geo?.city, country].filter(Boolean).join(', ') || 'okänd plats';
+}
+
+const decimal = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 1 });
+// Decimal units (1 GB = 1000 MB), the same as NOTIFY_UPLOAD_MB and the web panel.
+export function formatBytes(bytes) {
+  const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB'];
+  let value = Math.max(0, Number(bytes) || 0);
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+  return (unit ? decimal.format(value) : String(Math.round(value))) + '\u00a0' + units[unit];
 }
 
 function where(event) {
@@ -80,13 +95,17 @@ export function safeNotifyConfig(env, log = console.error) {
   }
 }
 
-export function createNotifier(config, { send = fetch, now = Date.now, log = console.error, error = null } = {}) {
+export function createNotifier(config, {
+  send = fetch, now = Date.now, log = console.error, error = null, nameOf = () => null,
+} = {}) {
   const status = { enabled: Boolean(config), sent: 0, suppressed: 0, failed: 0, lastSent: null, lastError: error };
   if (!config) return { observe() {}, notify: async () => false, status };
 
   const recentSends = [];
   const lastAlert = new Map();
   const scans = new Map();
+  // Uploaded bytes per home device, in one-minute buckets: [[minute, bytes], ...] oldest first.
+  const uploads = new Map();
   let held = 0;
 
   // Async so even a synchronous throw from send becomes a handled rejection.
@@ -140,6 +159,7 @@ export function createNotifier(config, { send = fetch, now = Date.now, log = con
 
   function watch(event, geo, time) {
     const remote = event.peer ?? event.source;
+    watchUpload(event, geo, time, remote);
     if (event.kind === 'ips' && config.ips) {
       const signature = event.label || 'okänd signatur';
       notify('ips:' + remote + ':' + signature, {
@@ -170,6 +190,36 @@ export function createNotifier(config, { send = fetch, now = Date.now, log = con
       ].filter(Boolean).join('\n'),
       priority: 3,
       tags: ['warning'],
+    }, time);
+  }
+
+  // Alerts when one device at home uploads at least uploadMb within uploadMinutes, for example a sudden cloud
+  // backup, or something sending data out that should not.
+  function watchUpload(event, geo, time, remote) {
+    if (!config.uploadMb || !(event.upload > 0)) return;
+    const local = event.direction === 'outbound' ? event.source : event.destination;
+    const minuteNow = Math.floor(time / minute);
+    const buckets = (uploads.get(local) ?? []).filter(([at]) => minuteNow - at < config.uploadMinutes);
+    const last = buckets.at(-1);
+    if (last?.[0] === minuteNow) last[1] += event.upload;
+    else buckets.push([minuteNow, event.upload]);
+    remember(uploads, local, buckets, 1000);
+    const total = buckets.reduce((sum, [, bytes]) => sum + bytes, 0);
+    if (total < config.uploadMb * 1_000_000) return;
+    let name = null;
+    try {
+      name = nameOf(local);
+    } catch {}
+    const device = name ? name + ' (' + local + ')' : local;
+    notify('upload:' + local, {
+      title: 'Stor uppladdning från ' + (name ?? local),
+      message: [
+        device + ' har laddat upp ' + formatBytes(total) + ' de senaste ' + config.uploadMinutes + ' min.',
+        'Senast till ' + remote + ' (' + place(geo) + (geo?.network ? ', ' + geo.network : '') + ')',
+        'Larmgräns: ' + formatBytes(config.uploadMb * 1_000_000) + ' per ' + config.uploadMinutes + ' min.',
+      ].join('\n'),
+      priority: 4,
+      tags: ['outbox_tray'],
     }, time);
   }
 

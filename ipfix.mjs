@@ -1,6 +1,10 @@
 import { isIP } from 'node:net';
 
-const fieldsOfInterest = new Set([4, 8, 11, 12, 27, 28, 89, 225, 226, 233, 281, 282]);
+// 1 = octetDeltaCount, the bytes the flow carried since its last export.
+const fieldsOfInterest = new Set([1, 4, 8, 11, 12, 27, 28, 89, 225, 226, 233, 281, 282]);
+// Bidirectional flows (RFC 5103) send the bytes of the answer as octetDeltaCount under enterprise number 29305.
+const reverseEnterprise = 29305;
+const reverseOctets = 'reverse:1';
 const protocols = new Map([[1, 'ICMP'], [6, 'TCP'], [17, 'UDP'], [47, 'GRE'], [50, 'ESP'], [58, 'ICMPv6'], [132, 'SCTP']]);
 
 function ip(bytes) {
@@ -12,6 +16,14 @@ function ip(bytes) {
 
 function number(bytes) {
   return bytes?.length >= 1 && bytes.length <= 4 ? bytes.readUIntBE(0, bytes.length) : null;
+}
+
+// Byte counters are usually 8 bytes long. Numbers stay exact up to 2^53 bytes, far beyond any single flow.
+function counter(bytes) {
+  if (!bytes?.length || bytes.length > 8) return null;
+  let value = 0;
+  for (const byte of bytes) value = value * 256 + byte;
+  return Number.isSafeInteger(value) ? value : null;
 }
 
 function readFlow(values) {
@@ -31,6 +43,8 @@ function readFlow(values) {
     natSource: ip(values.get(225)) ?? ip(values.get(281)),
     natDestination: ip(values.get(226)) ?? ip(values.get(282)),
     label: null,
+    bytes: counter(values.get(1)),
+    reverseBytes: counter(values.get(reverseOctets)),
   };
 }
 
@@ -52,9 +66,12 @@ function readTemplates(set, session, templates) {
       const type = set.readUInt16BE(offset);
       const length = set.readUInt16BE(offset + 2);
       const enterprise = (type & 0x8000) !== 0;
+      if (enterprise && offset + 8 > set.length) return;
+      const reverse = enterprise && set.readUInt32BE(offset + 4) === reverseEnterprise && (type & 0x7fff) === 1;
       offset += enterprise ? 8 : 4;
       if (!length || offset > set.length) return;
-      fields.push({ type, length, keep: !enterprise && fieldsOfInterest.has(type) });
+      const key = reverse ? reverseOctets : type;
+      fields.push({ type: key, length, keep: reverse || (!enterprise && fieldsOfInterest.has(type)) });
       minimum += length === 65535 ? 1 : length;
     }
     templates.delete(key);

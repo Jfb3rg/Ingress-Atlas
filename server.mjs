@@ -42,7 +42,8 @@ if (!home.every(Number.isFinite) || Math.abs(home[0]) > 180 || Math.abs(home[1])
 // Push notifications stay off in demo mode so example events never reach a phone.
 // A bad ntfy setting only turns notifications off; it never stops the app.
 const ntfy = demo ? { config: null, error: null } : safeNotifyConfig(env);
-const notifier = createNotifier(ntfy.config, { error: ntfy.error });
+// Device names are looked up lazily, since the device table is opened after the notifier.
+const notifier = createNotifier(ntfy.config, { error: ntfy.error, nameOf: ip => devices?.nameOf(ip) ?? null });
 const options = {
   excluded: ipList(env.EXCLUDED_IPS),
   destinations: ipList(env.WAN_DESTINATIONS),
@@ -182,9 +183,14 @@ function example(i, ts) {
   const direction = action === 'blocked' ? 'inbound' : 'outbound';
   const [client, name] = demoClients[i % demoClients.length];
   devices.remember(client, name);
+  // Example flows carry byte counts; the NAS uploads a lot, the TV mostly downloads.
+  const volume = action === 'blocked' ? {} : {
+    upload: (client === '192.168.1.57' ? 90_000_000 : 400_000) + (i % 7) * 35_000,
+    download: (client === '192.168.1.42' ? 160_000_000 : 3_000_000) + (i % 5) * 220_000,
+  };
   save({ source: direction === 'inbound' ? source : client, destination: direction === 'inbound' ? client : source,
     peer: source, action, direction, protocol: 'TCP', port, kind,
-    label: kind === 'ips' ? 'Exempel på IPS-signatur' : null },
+    label: kind === 'ips' ? 'Exempel på IPS-signatur' : null, ...volume },
   ts, { country, city, lon, lat, network: 'Exempelnät' });
 }
 let received = 0;
@@ -354,12 +360,12 @@ function trends(period, offset) {
 }
 
 const deviceViews = new Map();
-function deviceOverview(period, action) {
-  const key = period + ':' + action;
+function deviceOverview(period, action, sort) {
+  const key = period + ':' + action + ':' + sort;
   const now = Date.now();
   const cached = deviceViews.get(key);
   if (cached && cached.until > now) return cached.value;
-  const value = devices.summary(now - windows[period], action);
+  const value = devices.summary(now - windows[period], action, sort);
   deviceViews.set(key, { value, until: now + (windows[period] >= day ? 30_000 : 3_000) });
   return value;
 }
@@ -478,8 +484,10 @@ createServer((request, response) => {
     const period = url.searchParams.get('period') ?? '15m';
     const action = url.searchParams.get('action') ?? 'all';
     if (!Object.hasOwn(windows, period)) return json(response, { error: 'Okänd period' }, 400);
+    const sort = url.searchParams.get('sort') ?? 'events';
     if (!actions.has(action)) return json(response, { error: 'Okänt trafikfilter' }, 400);
-    return json(response, { demo, devices: deviceOverview(period, action) });
+    if (sort !== 'events' && sort !== 'data') return json(response, { error: 'Okänd sortering' }, 400);
+    return json(response, { demo, sort, devices: deviceOverview(period, action, sort) });
   }
   const asset = assets.get(url.pathname);
   if (!asset) return json(response, { error: 'Sidan finns inte' }, 404);

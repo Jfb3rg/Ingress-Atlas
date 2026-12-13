@@ -6,6 +6,8 @@ const columns = 'ts, source, destination, protocol, port, kind, label, country, 
 // Rows that differ only in receive time within the same hour are merged into one row with a hit count.
 const flowKey = 'source, destination, protocol, port, label, action, direction, peer';
 
+const bytes = value => Number.isSafeInteger(value) && value > 0 ? value : 0;
+
 export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batchSize = 500, flushMs = 1000 } = {}) {
   const database = new DatabaseSync(path);
   database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=3000;');
@@ -21,6 +23,9 @@ export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batc
     ['direction', "TEXT NOT NULL DEFAULT 'inbound'"],
     ['peer', 'TEXT'],
     ['hits', 'INTEGER NOT NULL DEFAULT 1'],
+    // Bytes the home device sent (upload) and received (download), from IPFIX byte counters. 0 when unknown.
+    ['upload', 'INTEGER NOT NULL DEFAULT 0'],
+    ['download', 'INTEGER NOT NULL DEFAULT 0'],
   ];
   const pending = migrations.filter(([column]) => !existing.has(column));
   if (pending.length) {
@@ -31,14 +36,15 @@ export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batc
   database.exec('CREATE INDEX IF NOT EXISTS events_remote ON events(COALESCE(peer, source), ts);' +
     'CREATE INDEX IF NOT EXISTS events_local ON events((' + localSide + '), ts);');
 
-  const insert = database.prepare('INSERT INTO events (' + columns + ', hits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const insert = database.prepare('INSERT INTO events (' + columns + ', hits, upload, download) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const removeOld = database.prepare('DELETE FROM events WHERE ts < ?');
   // Hourly rows sit exactly on the hour. A raw flow received at that exact millisecond simply stays as it is.
   const detailed = "kind = 'flow' AND ts < ? AND ts % " + hour + ' != 0';
   const rollUp = database.prepare([
-    'INSERT INTO events (' + columns + ', hits)',
+    'INSERT INTO events (' + columns + ', hits, upload, download)',
     'SELECT (ts / ' + hour + ') * ' + hour + ', source, destination, protocol, port, kind, label,',
-    'MAX(country), MAX(city), MAX(network), MAX(lon), MAX(lat), action, direction, peer, SUM(hits)',
+    'MAX(country), MAX(city), MAX(network), MAX(lon), MAX(lat), action, direction, peer, SUM(hits),',
+    'SUM(upload), SUM(download)',
     'FROM events WHERE ' + detailed,
     'GROUP BY ts / ' + hour + ', ' + flowKey,
   ].join(' '));
@@ -65,7 +71,8 @@ export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batc
   function save(event, ts, geo = {}) {
     queue.push([ts, event.source, event.destination ?? null, event.protocol ?? null, event.port ?? null,
       event.kind, event.label ?? null, geo.country ?? null, geo.city ?? null, geo.network ?? null,
-      geo.lon ?? null, geo.lat ?? null, event.action, event.direction, event.peer ?? null, event.hits ?? 1]);
+      geo.lon ?? null, geo.lat ?? null, event.action, event.direction, event.peer ?? null, event.hits ?? 1,
+      bytes(event.upload), bytes(event.download)]);
     if (queue.length >= batchSize) flush();
     else timer ??= setTimeout(flush, flushMs).unref();
   }

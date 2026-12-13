@@ -137,7 +137,17 @@ export function classifyFlow(event, { excluded, destinations, wanInterfaces }) {
     kind: event.kind,
     label: event.label?.slice(0, 180) ?? null,
     ...(deviceName ? { device: deviceName.slice(0, 80) } : {}),
+    ...volume(event, inbound),
   };
+}
+
+// Bytes seen from the home device: upload is what it sent out, download what it received.
+// An exported flow counts the bytes from source to destination; a bidirectional flow also counts the answer.
+function volume(event, inbound) {
+  const forward = event.bytes ?? null;
+  const reverse = event.reverseBytes ?? null;
+  if (forward === null && reverse === null) return {};
+  return inbound ? { upload: reverse ?? 0, download: forward ?? 0 } : { upload: forward ?? 0, download: reverse ?? 0 };
 }
 
 export function parseUniFi(line, options) {
