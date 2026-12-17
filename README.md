@@ -81,6 +81,21 @@ För att det aldrig ska bli spam skickas samma larm från samma adress högst en
 
 Om något är fel med ntfy-inställningarna, eller om ntfy inte går att nå, startar appen ändå. Aviseringarna stängs då bara av, och felet syns i `/health` under `notifications.lastError` och i containerns logg. Skriv gärna ämnet för hand i stället för att kopiera det, eftersom kopierad text kan få osynliga tecken eller ett långt streck (–) i stället för bindestreck (-). Appen tvättar bort sådana tecken, men ntfy-appen i telefonen gör det inte. Använd bara a–z, A–Z, siffror, - och _ (inte å, ä, ö).
 
+## CrowdSec-spärrar
+
+Kör du [CrowdSec](https://www.crowdsec.net) kan panelen **CrowdSec-spärrar** visa samma sak som `cscli decisions list`: vilka IP-adresser CrowdSec spärrar just nu, varför, hur länge, från vilket land och om adressen redan har synts i din trafik. Den har tre flikar: **Egna** (det din CrowdSec har stoppat själv, plus manuella spärrar), **Har besökt dig** (spärrade adresser som också finns i Ingress Atlas historik) och **Gemenskapens lista** (CrowdSecs delade blocklista). Adresser som CrowdSec spärrar får också en märkning i **Värsta angripare** och i detaljvyn. Ingress Atlas läser bara; den ändrar inga spärrar.
+
+1. Öppna Unraids terminal (ikonen **>_** uppe till höger) och kör:
+
+   ```sh
+   docker exec crowdsec cscli bouncers add ingress-atlas
+   ```
+
+   Kopiera den långa nyckeln som skrivs ut. Den visas bara en gång.
+2. **Docker → Ingress-Atlas → Edit**. Fyll i **CrowdSec-adress** med `http://UNRAIDS-IP:8081` (Unraids egen IP och CrowdSecs LAPI-port) och klistra in nyckeln i **CrowdSec API-nyckel**. Tryck **Apply**.
+
+Felaktiga CrowdSec-inställningar stoppar aldrig appen; panelen visar då vad som är fel, och samma text finns i `/health` under `crowdsec.lastError`. Använd en egen nyckel för Ingress Atlas, inte bouncerns, eftersom varje nyckel håller reda på vad den redan har hämtat. Variabler: `CROWDSEC_URL`, `CROWDSEC_API_KEY`, `CROWDSEC_POLL_SECONDS` (standard 60). JSON finns på `/api/crowdsec`.
+
 ## Docker Compose
 
 Compose är ett alternativ till Unraid-mallen. Kopiera `compose.yaml` och `.env.example` från repot till samma katalog.

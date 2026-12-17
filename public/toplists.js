@@ -102,6 +102,12 @@
       button.setAttribute('aria-label', 'Kopiera ' + row.address);
       button.addEventListener('click', () => copy(row.address, row.address + ' kopierad.'));
       ip.append(link, button);
+      if (row.crowdsec) {
+        const badge = element('span', 'CrowdSec', 'crowdsec-badge');
+        badge.title = 'Spärrad av CrowdSec' + (row.crowdsec.group === 'community' ? ' (gemenskapens lista)' : '') +
+          (row.crowdsec.scenario ? ': ' + row.crowdsec.scenario : '');
+        ip.append(badge);
+      }
       if (row.network) ip.append(element('small', row.network));
       if (row.signature) ip.append(element('small', row.signature));
       tr.append(ip, element('td', country(row.country)), element('td', format.format(row.count), 'num'),

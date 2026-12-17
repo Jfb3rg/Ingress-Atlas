@@ -31,6 +31,9 @@ services:
       NOTIFY_MAX_PER_HOUR: "${NOTIFY_MAX_PER_HOUR:-10}"
       NOTIFY_UPLOAD_MB: "${NOTIFY_UPLOAD_MB:-2000}"
       NOTIFY_UPLOAD_MINUTES: "${NOTIFY_UPLOAD_MINUTES:-60}"
+      CROWDSEC_URL: "${CROWDSEC_URL:-}"
+      CROWDSEC_API_KEY: "${CROWDSEC_API_KEY:-}"
+      CROWDSEC_POLL_SECONDS: "${CROWDSEC_POLL_SECONDS:-60}"
     volumes:
       - atlas-data:/data
       - "${ATLAS_GEO_DIR:-./geo}:/geo:ro"
