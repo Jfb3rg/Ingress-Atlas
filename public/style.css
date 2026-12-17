@@ -313,3 +313,26 @@ dialog .host-action:hover{background:var(--pressed-bg);color:var(--strong)}
 @media(max-width:850px){.trend-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.trend-grid{grid-template-columns:1fr}}
 @media(max-width:575px){.trend-cards,.trend-grid{padding-inline:12px}.trend-foot{padding-inline:12px}}
 .map[data-mode=countries] #country-labels{opacity:.32}
+
+/* CrowdSec decisions */
+.crowdsec{margin-top:15px}
+.crowdsec-head{flex-wrap:wrap;align-items:flex-start;gap:10px}
+.crowdsec-head .muted{display:block}
+.crowdsec-tabs{padding:3px;flex-wrap:wrap;white-space:normal}
+.crowdsec-tabs button{padding:4px 10px;font-size:12px}
+.crowdsec-tabs span{color:var(--muted);font-weight:500}
+.crowdsec-message{margin:0 16px 12px;padding:10px 12px;border:1px solid var(--warn-line);border-radius:8px;background:var(--warn-bg);color:var(--text);font-size:13px}
+.crowdsec-message strong{color:var(--orange)}
+.crowdsec-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,275px);gap:14px;align-items:start;padding-bottom:6px}
+.crowdsec-side{display:grid;gap:10px;padding-right:14px}
+.crowdsec-side .ranking{padding:0}
+.crowdsec td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.crowdsec td small{display:block;color:var(--muted);font-size:11px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:normal}
+.crowdsec-origin{white-space:nowrap}
+.crowdsec-origin.local{color:var(--orange)}
+.crowdsec-origin.manual{color:var(--purple)}
+.crowdsec-origin.community,.crowdsec-origin.lists{color:var(--blue-text)}
+.crowdsec-foot{font-size:12px;padding:6px 16px 12px;margin:0}
+.crowdsec-badge{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;font-size:10px;font-weight:650;color:var(--cyan);vertical-align:1px}
+@media(max-width:850px){.crowdsec-grid{grid-template-columns:1fr}.crowdsec-side{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 16px}}
+@media(max-width:575px){.crowdsec-side{grid-template-columns:1fr;padding:0 12px}.crowdsec-message{margin-inline:12px}.crowdsec-foot{padding-inline:12px}}

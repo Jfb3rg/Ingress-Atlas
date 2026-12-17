@@ -12,6 +12,7 @@ import { createTrends } from './trends.mjs';
 import { openDevices } from './devices.mjs';
 import { createHostDetails } from './host.mjs';
 import { createNotifier, safeNotifyConfig } from './notify.mjs';
+import { createCrowdsec, createCrowdsecView, safeCrowdsecConfig } from './crowdsec.mjs';
 
 const env = process.env;
 const demo = env.DEMO_MODE === '1';
@@ -58,6 +59,7 @@ const assets = new Map([
   ['/toplists.js', ['toplists.js', 'text/javascript; charset=utf-8']],
   ['/host.js', ['host.js', 'text/javascript; charset=utf-8']],
   ['/trends.js', ['trends.js', 'text/javascript; charset=utf-8']],
+  ['/crowdsec.js', ['crowdsec.js', 'text/javascript; charset=utf-8']],
   ['/world.svg', ['world.svg', 'image/svg+xml']],
   ['/country-labels.json', ['country-labels.json', 'application/json; charset=utf-8']],
   ['/icon.svg', ['icon.svg', 'image/svg+xml']],
@@ -129,6 +131,18 @@ async function loadGeo() {
   }
 }
 if (!demo) await loadGeo();
+
+// CrowdSec decisions from its Local API, when a bouncer key is configured. Off in demo mode, which shows examples.
+const crowdsecSettings = demo ? { config: null, error: null } : safeCrowdsecConfig(env);
+const crowdsec = createCrowdsec(crowdsecSettings.config, { error: crowdsecSettings.error, geolocate: ip => geolocate(ip) });
+if (crowdsecSettings.config) {
+  const pollCrowdsec = () => crowdsec.poll().then(status => {
+    if (status.lastError) console.error('CrowdSec:', status.lastError);
+  });
+  pollCrowdsec();
+  setInterval(pollCrowdsec, crowdsecSettings.config.pollSeconds * 1000).unref();
+  console.log('CrowdSec ' + crowdsecSettings.config.url + ' var ' + crowdsecSettings.config.pollSeconds + ' s');
+}
 
 function save(event, ts, geo) {
   store.save(event, ts, geo);
@@ -208,6 +222,18 @@ if (demo) {
   for (let i = 0; i < 700; i++) example(245 + i, now - 86_400_000 - Math.floor((i / 700) ** 1.15 * 28 * 86_400_000));
   let i = 945;
   store.flush();
+  crowdsec.status.enabled = true;
+  crowdsec.load([
+    { origin: 'crowdsec', scenario: 'crowdsecurity/http-probing', scope: 'Ip', value: '203.0.113.22', country: 'US', duration: '3h12m', type: 'ban' },
+    { origin: 'crowdsec', scenario: 'crowdsecurity/ssh-bf', scope: 'Ip', value: '203.0.113.34', country: 'BR', duration: '1h40m', type: 'ban' },
+    { origin: 'crowdsec', scenario: 'crowdsecurity/http-crawl-non_statics', scope: 'Ip', value: '192.0.2.200', country: 'NL', duration: '2h5m', type: 'ban' },
+    { origin: 'cscli', scenario: 'manuell spärr', scope: 'Ip', value: '198.51.100.200', country: 'RU', duration: '160h', type: 'ban' },
+    { origin: 'CAPI', scenario: 'crowdsecurity/ssh-bf', scope: 'Ip', value: '198.51.100.71', country: 'JP', duration: '150h', type: 'ban' },
+    { origin: 'CAPI', scenario: 'crowdsecurity/http-cve', scope: 'Ip', value: '192.0.2.91', country: 'SG', duration: '120h', type: 'ban' },
+    { origin: 'CAPI', scenario: 'crowdsecurity/http-probing', scope: 'Ip', value: '198.51.100.9', country: 'CN', duration: '100h', type: 'ban' },
+    { origin: 'lists', scenario: 'lists:firehol_cybercrime', scope: 'Ip', value: '192.0.2.77', country: 'VN', duration: '20h', type: 'ban' },
+  ], now);
+  crowdsec.status.lastOk = now;
   setInterval(() => example(i++, Date.now()), 8500).unref();
 } else {
   const udp = createSocket('udp4');
@@ -370,6 +396,17 @@ function deviceOverview(period, action, sort) {
   return value;
 }
 
+const crowdsecView = createCrowdsecView(database, crowdsec, { retentionDays: days });
+let crowdsecCache = null;
+function crowdsecOverview() {
+  const now = Date.now();
+  if (crowdsecCache && crowdsecCache.until > now) return crowdsecCache.value;
+  const value = crowdsecView.view(now);
+  crowdsecCache = { value, until: now + 30_000 };
+  return value;
+}
+const crowdsecStatus = () => crowdsec.status;
+
 const hosts = createHostDetails(database, { retentionDays: days, networkName, geolocate, nameOf: ip => devices.nameOf(ip) });
 const hostViews = new Map();
 function hostDetails(ip, offset) {
@@ -434,6 +471,7 @@ createServer((request, response) => {
     return json(response, {
       ok: true, version, revision: env.BUILD_REVISION ?? 'local', demo, geoSource, asnSource,
       retentionDays: days, latestStored: mostRecent.get().time, ...intake, notifications: notifier.status, unifiApi: unifiStatus(),
+      crowdsec: crowdsecStatus(),
       maintenance,
     });
   }
@@ -458,7 +496,15 @@ createServer((request, response) => {
   if (url.pathname === '/api/toplists' || url.pathname === '/api/blocklist.txt') {
     const period = url.searchParams.get('period') ?? '24h';
     if (!Object.hasOwn(windows, period)) return json(response, { error: 'Okänd period' }, 400);
-    if (url.pathname === '/api/toplists') return json(response, { period, ...toplists(period) });
+    if (url.pathname === '/api/toplists') {
+      const lists = toplists(period);
+      // Marks the attackers that CrowdSec also blocks right now.
+      const attackers = lists.attackers.map(row => {
+        const decision = crowdsec.lookup(row.address);
+        return decision ? { ...row, crowdsec: { group: decision.group, scenario: decision.scenario, until: decision.until } } : row;
+      });
+      return json(response, { period, ...lists, attackers });
+    }
     response.writeHead(200, {
       'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
       'Content-Disposition': 'inline; filename="ingress-atlas-blocklist-' + period + '.txt"',
@@ -478,7 +524,14 @@ createServer((request, response) => {
     const offset = Number(url.searchParams.get('tz') ?? 0);
     if (!isIP(ip)) return json(response, { error: 'Ogiltig IP-adress' }, 400);
     if (!Number.isInteger(offset) || Math.abs(offset) > 14 * 60) return json(response, { error: 'Ogiltig tidszon' }, 400);
-    return json(response, { demo, ...hostDetails(ip, offset) });
+    const decision = crowdsec.lookup(ip);
+    return json(response, { demo, ...hostDetails(ip, offset), crowdsec: decision &&
+      { group: decision.group, origin: decision.origin, scenario: decision.scenario, type: decision.type, until: decision.until } });
+  }
+  if (url.pathname === '/api/crowdsec') {
+    const status = crowdsecStatus();
+    if (!status.enabled) return json(response, { demo, enabled: false, error: status.lastError });
+    return json(response, { demo, enabled: true, retentionDays: days, status, ...crowdsecOverview() });
   }
   if (url.pathname === '/api/devices') {
     const period = url.searchParams.get('period') ?? '15m';

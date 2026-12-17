@@ -13,6 +13,7 @@
   <script defer src="/app.js"></script>
   <script defer src="/toplists.js"></script>
   <script defer src="/trends.js"></script>
+  <script defer src="/crowdsec.js"></script>
   <script defer src="/host.js"></script>
 </head>
 <body>
@@ -128,6 +129,33 @@
           <section class="ranking"><h2>Länder</h2><ol id="threat-countries"></ol></section>
           <section class="ranking"><h2>Portar</h2><ol id="threat-ports"></ol></section>
         </div>
+      </div>
+    </section>
+    <section class="panel crowdsec" aria-labelledby="crowdsec-title">
+      <header class="section-head crowdsec-head">
+        <div><h2 id="crowdsec-title">CrowdSec-spärrar</h2><span class="muted" id="crowdsec-note">Det som <code>cscli decisions list</code> visar, hämtat från CrowdSec</span></div>
+        <nav class="crowdsec-tabs" aria-label="Vilka spärrar som visas">
+          <button type="button" data-crowdsec-tab="own" aria-pressed="true">Egna <span id="crowdsec-own-count"></span></button>
+          <button type="button" data-crowdsec-tab="matches" aria-pressed="false">Har besökt dig <span id="crowdsec-match-count"></span></button>
+          <button type="button" data-crowdsec-tab="community" aria-pressed="false">Gemenskapens lista <span id="crowdsec-community-count"></span></button>
+        </nav>
+      </header>
+      <p class="crowdsec-message" id="crowdsec-message" hidden></p>
+      <div id="crowdsec-body" hidden>
+        <div class="crowdsec-grid">
+          <div class="table-wrap" id="crowdsec-table-wrap">
+            <table>
+              <thead><tr><th>IP-adress</th><th>Land</th><th>Orsak</th><th>Ursprung</th><th>Upphör</th><th>Sedd här</th></tr></thead>
+              <tbody id="crowdsec-rows"></tbody>
+            </table>
+            <p class="empty" id="crowdsec-empty" hidden></p>
+          </div>
+          <div class="crowdsec-side">
+            <section class="ranking"><h2 id="crowdsec-scenarios-title">Vanligaste orsaker</h2><ol id="crowdsec-scenarios"></ol></section>
+            <section class="ranking"><h2>Länder</h2><ol id="crowdsec-countries"></ol></section>
+          </div>
+        </div>
+        <p class="crowdsec-foot muted" id="crowdsec-foot"></p>
       </div>
     </section>
     <section class="panel devices" aria-labelledby="devices-title">

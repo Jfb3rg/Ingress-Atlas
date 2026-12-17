@@ -701,3 +701,89 @@ describe('automatisk städning', () => {
     assert.equal(maintenance.lastError, null);
   });
 });
+
+describe('CrowdSec', () => {
+  test('demoläget visar exempelspärrar och märker angripare', async () => {
+    const server = await start({ DEMO_MODE: '1' });
+    try {
+      const { status, body } = await server.get('/api/crowdsec');
+      assert.equal(status, 200);
+      assert.equal(body.enabled, true);
+      assert.equal(body.demo, true);
+      assert.equal(body.groups.local + body.groups.manual, body.own.length);
+      assert.ok(body.community.total >= 3);
+      assert.ok(body.matchCount >= 2, 'demospärrar har synts i demotrafiken');
+      const toplists = (await server.get('/api/toplists?period=24h')).body;
+      assert.ok(toplists.attackers.some(row => row.crowdsec?.group === 'local'));
+      const host = (await server.get('/api/host?ip=203.0.113.22')).body;
+      assert.equal(host.crowdsec.group, 'local');
+      const script = await fetch(server.base + '/crowdsec.js');
+      assert.equal(script.status, 200);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test('hämtar spärrar från LAPI och startar även med fel inställning', async () => {
+    const keys = [];
+    const lapi = createHttpServer((request, response) => {
+      keys.push(request.headers['x-api-key']);
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ new: [
+        { id: 1, origin: 'crowdsec', scope: 'Ip', value: '45.33.32.156', duration: '3h59m', scenario: 'crowdsecurity/ssh-bf', type: 'ban' },
+        { id: 2, origin: 'CAPI', scope: 'Ip', value: '198.51.100.7', duration: '160h', scenario: 'crowdsecurity/http-probing', type: 'ban' },
+      ], deleted: [] }));
+    });
+    await new Promise(resolve => lapi.listen(0, '127.0.0.1', resolve));
+    const server = await realServer(folder(), {
+      CROWDSEC_URL: 'http://127.0.0.1:' + lapi.address().port, CROWDSEC_API_KEY: 'bouncer-nyckel',
+    });
+    try {
+      let health;
+      for (let i = 0; i < 50; i++) {
+        health = (await server.get('/health')).body;
+        if (health.crowdsec.lastOk) break;
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      assert.equal(health.crowdsec.enabled, true);
+      assert.equal(health.crowdsec.total, 2);
+      assert.equal(keys[0], 'bouncer-nyckel');
+      assert.equal(JSON.stringify(health).includes('bouncer-nyckel'), false);
+      const { body } = await server.get('/api/crowdsec');
+      assert.equal(body.own.length, 1);
+      assert.equal(body.own[0].ip, '45.33.32.156');
+      assert.equal(body.own[0].scenario, 'crowdsecurity/ssh-bf');
+      assert.equal(body.community.total, 1);
+      assert.equal(JSON.stringify(body).includes('bouncer-nyckel'), false);
+    } finally {
+      await server.stop();
+      lapi.close();
+    }
+
+    const bad = await realServer(folder(), { CROWDSEC_API_KEY: 'nyckel-utan-adress' });
+    try {
+      const { body } = await bad.get('/health');
+      assert.equal(body.ok, true);
+      assert.equal(body.crowdsec.enabled, false);
+      assert.match(body.crowdsec.lastError, /CROWDSEC_URL/);
+      const panel = (await bad.get('/api/crowdsec')).body;
+      assert.equal(panel.enabled, false);
+      assert.match(panel.error, /CROWDSEC_URL/);
+    } finally {
+      await bad.stop();
+    }
+
+    const offline = await realServer(folder(), { CROWDSEC_URL: 'http://127.0.0.1:9', CROWDSEC_API_KEY: 'k' });
+    try {
+      let body;
+      for (let i = 0; i < 50 && !body?.crowdsec?.lastError; i++) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+        ({ body } = await offline.get('/health'));
+      }
+      assert.equal(body.crowdsec.enabled, true);
+      assert.match(body.crowdsec.lastError, /Kunde inte nå CrowdSec/);
+    } finally {
+      await offline.stop();
+    }
+  });
+});

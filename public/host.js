@@ -185,6 +185,9 @@
       'Riktning': data.count ? format.format(data.outbound) + ' utgående · ' + format.format(data.inbound) + ' inkommande' : null,
       'Blockerat': format.format(data.blocked),
       'IPS-larm': format.format(data.ips),
+      'CrowdSec': data.crowdsec ? 'Spärrad' + ({ community: ' av gemenskapens lista', lists: ' via blocklista', manual: ' manuellt' }[data.crowdsec.group] ?? ' av din CrowdSec') +
+        (data.crowdsec.scenario ? ' · ' + String(data.crowdsec.scenario).replace(/^crowdsecurity\//, '') : '') +
+        (data.crowdsec.until ? ' · till ' + stamp.format(data.crowdsec.until) : '') : null,
     }).filter(([, value]) => value !== null);
     get('host-facts').replaceChildren(...facts.flatMap(([label, value]) => [element('dt', label), element('dd', value)]));
 
