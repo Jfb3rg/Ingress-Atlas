@@ -13,6 +13,7 @@
   <script defer src="/app.js"></script>
   <script defer src="/toplists.js"></script>
   <script defer src="/trends.js"></script>
+  <script defer src="/autoblock.js"></script>
   <script defer src="/crowdsec.js"></script>
   <script defer src="/host.js"></script>
 </head>
@@ -130,6 +131,29 @@
           <section class="ranking"><h2>Portar</h2><ol id="threat-ports"></ol></section>
         </div>
       </div>
+    </section>
+    <section class="panel autoblock" aria-labelledby="autoblock-title">
+      <header class="section-head">
+        <div><h2 id="autoblock-title">Automatisk spärr i UniFi</h2><span class="muted" id="autoblock-state">Hämtar läget…</span></div>
+      </header>
+      <p class="crowdsec-message" id="autoblock-message" role="status" aria-live="polite" hidden></p>
+      <div class="autoblock-switches">
+        <label class="switch"><input type="checkbox" id="autoblock-attackers" disabled><i aria-hidden="true"></i><span><strong>Spärra värsta angriparna</strong><small id="autoblock-attackers-note"></small></span></label>
+        <label class="switch"><input type="checkbox" id="autoblock-countries" disabled><i aria-hidden="true"></i><span><strong>Spärra även angriparnas länder</strong><small id="autoblock-countries-note"></small></span></label>
+      </div>
+      <form class="autoblock-allow" id="autoblock-allow-form">
+        <label for="autoblock-allow">Länder som aldrig spärras (Sverige ingår alltid)</label>
+        <div><input id="autoblock-allow" autocomplete="off" spellcheck="false" placeholder="SE, NL, DE, US" disabled><button type="submit" id="autoblock-save" disabled>Spara</button></div>
+        <small class="muted" id="autoblock-allow-names"></small>
+      </form>
+      <details class="autoblock-list">
+        <summary id="autoblock-summary">Adresser</summary>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Extern IP</th><th>Land</th><th>Träffar</th><th>IPS-larm</th><th>Senast</th></tr></thead>
+          <tbody id="autoblock-rows"></tbody>
+        </table></div>
+      </details>
+      <p class="crowdsec-foot muted">Spärren stoppar bara nya anslutningar utifrån. Svar på sådant du själv öppnar, som Usenet, webb och streaming, släpps alltid igenom. Svenska adresser spärras aldrig.</p>
     </section>
     <section class="panel crowdsec" aria-labelledby="crowdsec-title">
       <header class="section-head crowdsec-head">
