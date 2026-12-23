@@ -55,6 +55,19 @@ Läget visas längst ner i panelen och i `/health` under `unifiApi`. `/debug/uni
 
 Under kartan listas de externa adresser, länder och portar som gett IPS-larm eller blockerats under vald period. Adresser med flest IPS-larm står först. **Kopiera** bredvid en adress kopierar den, och **Kopiera blocklista** kopierar alla adresser i perioden, en per rad (eller med komma). Samma lista finns som text på `/api/blocklist.txt?period=24h` (perioder: `15m`, `1h`, `24h`, `7d`, `14d`, `30d`), till exempel för en IP-grupp i UniFi eller ett skript.
 
+## Automatisk spärr i UniFi
+
+Panelen **Automatisk spärr i UniFi** har två reglage som båda är av från början. De kräver `UNIFI_API_KEY`, skapad av en administratör som får ändra i Network, och UniFi Network 10 eller senare.
+
+- **Spärra värsta angriparna** lägger adresser med minst 10 inkommande blockeringar eller IPS-larm de senaste 7 dagarna i IP-listan *Ingress Atlas angripare* och skapar blockregler för den. En adress som varit tyst i 7 dagar tas bort igen.
+- **Spärra även angriparnas länder** spärrar länder med minst 3 sådana adresser. Sverige spärras aldrig. NL, DE och US är också undantagna från början: många Usenet-leverantörer finns där, och Let's Encrypt förnyar certifikat från USA. Listan ändras i panelen. Den som ska nå dina tjänster från ett spärrat land kommer inte in.
+
+Panelen visar vad som skulle spärras innan du slår på något. Listan och länderna uppdateras var femte minut. När ett reglage slås av tas dess regler bort ur UniFi. IP-listan ligger kvar men gör inget utan regel.
+
+Reglerna gäller bara trafik från zonen **External**, bara utpekade adresser eller länder och bara **nya** anslutningar. Svar på det du själv öppnar släpps alltså igenom, även från ett spärrat land. Varje regel skapas avstängd, läses tillbaka och kontrolleras innan den slås på. Appen ändrar eller tar bara bort regler som den själv har skapat, men lägger sina regler först i ordningen. Svenska adresser, adresser med okänt land, IPv6-adresser och adresserna i `EXCLUDED_IPS` och `WAN_DESTINATIONS` spärras inte.
+
+Pausar du en av reglerna i UniFi förblir den pausad. `AUTOBLOCK=0` är ett nödstopp som håller allt avstängt och tar bort reglerna. Övriga variabler: `AUTOBLOCK_MIN_HITS`, `AUTOBLOCK_DAYS`, `AUTOBLOCK_MAX`, `AUTOBLOCK_COUNTRY_MIN` och `AUTOBLOCK_ALLOW_COUNTRIES`. Läget finns i `/health` under `autoblock` och på `/api/autoblock`. Webbpanelen har ingen inloggning, så alla på ditt LAN kan ändra reglagen.
+
 ## Trender och angrepp per land
 
 Panelen **Trender** jämför blockeringar och IPS-larm under vald period med perioden innan, till exempel de senaste 7 dagarna mot veckan innan. Den visar antal angrepp, IPS-larm, angripande adresser (och hur många som är nya) och länder, ett diagram där perioden innan ligger som en streckad linje, och vilka länder som ökar eller minskar. Med standardlagringen på 30 dagar går det att jämföra upp till 14 dagar; för 30 dagar mot 30 dagar behöver `RETENTION_DAYS` vara minst 60. Samma data finns som JSON på `/api/trends?period=7d`.

@@ -12,6 +12,7 @@ import { createTrends } from './trends.mjs';
 import { openDevices } from './devices.mjs';
 import { createHostDetails } from './host.mjs';
 import { createNotifier, safeNotifyConfig } from './notify.mjs';
+import { createAutoblock, safeAutoblockConfig } from './autoblock.mjs';
 import { createCrowdsec, createCrowdsecView, safeCrowdsecConfig } from './crowdsec.mjs';
 
 const env = process.env;
@@ -59,6 +60,7 @@ const assets = new Map([
   ['/toplists.js', ['toplists.js', 'text/javascript; charset=utf-8']],
   ['/host.js', ['host.js', 'text/javascript; charset=utf-8']],
   ['/trends.js', ['trends.js', 'text/javascript; charset=utf-8']],
+  ['/autoblock.js', ['autoblock.js', 'text/javascript; charset=utf-8']],
   ['/crowdsec.js', ['crowdsec.js', 'text/javascript; charset=utf-8']],
   ['/world.svg', ['world.svg', 'image/svg+xml']],
   ['/country-labels.json', ['country-labels.json', 'application/json; charset=utf-8']],
@@ -287,13 +289,13 @@ if (demo) {
 // Blocked traffic straight from the UniFi Network application, when an API key is configured.
 let unifiApi = null;
 let unifiNames = null;
-if (!demo && unifiKey) {
-  const connection = {
-    url: env.UNIFI_URL?.trim() || 'https://' + gateway,
-    apiKey: unifiKey,
-    site: env.UNIFI_SITE?.trim() || 'default',
-    verifyTls: env.UNIFI_VERIFY_TLS === '1',
-  };
+const connection = !demo && unifiKey ? {
+  url: env.UNIFI_URL?.trim() || 'https://' + gateway,
+  apiKey: unifiKey,
+  site: env.UNIFI_SITE?.trim() || 'default',
+  verifyTls: env.UNIFI_VERIFY_TLS === '1',
+} : null;
+if (connection) {
   unifiApi = unifiPoller({
     ...connection,
     backfillMs: days * 86_400_000,
@@ -324,6 +326,28 @@ if (!demo && unifiKey) {
   pollNames();
   setInterval(pollNames, 10 * 60_000).unref();
 }
+
+// Blocks the worst attackers in the gateway's firewall. Off until it is switched on in the panel.
+const autoblockSettings = safeAutoblockConfig(env);
+const autoblock = createAutoblock(database, {
+  ...autoblockSettings, connection, geolocate,
+  // The example addresses come from ranges reserved for documentation.
+  ...(demo ? { isPublic: () => true } : {}),
+  skip: ip => options.excluded(ip) || options.destinations(ip),
+});
+const syncAutoblock = async () => {
+  store.flush();
+  await autoblock.sync();
+  const { lastError } = autoblock.status();
+  if (connection && lastError) console.error('Automatisk spärr:', lastError);
+};
+if (connection) {
+  // The first round waits a little, so blocks fetched from UniFi at start are stored first.
+  setTimeout(syncAutoblock, 20_000).unref();
+  setInterval(syncAutoblock, 5 * 60_000).unref();
+}
+const autoblockView = () => ({ demo, ...autoblock.view() });
+
 function unifiStatus() {
   if (!unifiApi) return { enabled: false };
   const { sample, skippedSample, ...status } = unifiApi.status;
@@ -458,10 +482,35 @@ function json(response, value, status = 200) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   response.end(JSON.stringify(value));
 }
+// The only change the panel can make. A page on another site cannot send JSON here without asking first (CORS), and
+// this server never says yes to that.
+async function changeAutoblock(request, response) {
+  if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '') ||
+    !['same-origin', undefined].includes(request.headers['sec-fetch-site'])) return json(response, { error: 'Ej tillåtet' }, 403);
+  if (demo) return json(response, { error: 'Går inte att ändra i demoläget.' }, 409);
+  let text = '';
+  try {
+    for await (const chunk of request) {
+      text += chunk;
+      if (text.length > 10_000) return json(response, { error: 'För stor begäran' }, 413);
+    }
+    autoblock.update(JSON.parse(text));
+  } catch (error) {
+    return json(response, { error: error instanceof SyntaxError ? 'Ogiltig begäran' : error.message }, 400);
+  }
+  await syncAutoblock();
+  json(response, autoblockView());
+}
 createServer((request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+  if (request.method === 'POST' && request.url === '/api/autoblock') {
+    return void changeAutoblock(request, response).catch(error => {
+      console.error('Automatisk spärr:', error.message);
+      if (!response.headersSent) json(response, { error: 'Något gick fel' }, 500);
+    });
+  }
   if (request.method !== 'GET' || !request.url?.startsWith('/')) return json(response, { error: 'Ej tillåtet' }, 405);
   const url = new URL('http://localhost' + request.url);
   // Write queued events first so the panel always shows everything received so far.
@@ -471,7 +520,7 @@ createServer((request, response) => {
     return json(response, {
       ok: true, version, revision: env.BUILD_REVISION ?? 'local', demo, geoSource, asnSource,
       retentionDays: days, latestStored: mostRecent.get().time, ...intake, notifications: notifier.status, unifiApi: unifiStatus(),
-      crowdsec: crowdsecStatus(),
+      crowdsec: crowdsecStatus(), autoblock: autoblock.status(),
       maintenance,
     });
   }
@@ -528,6 +577,7 @@ createServer((request, response) => {
     return json(response, { demo, ...hostDetails(ip, offset), crowdsec: decision &&
       { group: decision.group, origin: decision.origin, scenario: decision.scenario, type: decision.type, until: decision.until } });
   }
+  if (url.pathname === '/api/autoblock') return json(response, autoblockView());
   if (url.pathname === '/api/crowdsec') {
     const status = crowdsecStatus();
     if (!status.enabled) return json(response, { demo, enabled: false, error: status.lastError });

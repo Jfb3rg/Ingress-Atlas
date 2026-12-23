@@ -787,3 +787,33 @@ describe('CrowdSec', () => {
     }
   });
 });
+
+test('spärrpanelen: läses med GET, ändras bara med JSON från samma sida', async () => {
+  const demo = await start({ DEMO_MODE: '1' });
+  try {
+    const { status, body } = await demo.get('/api/autoblock');
+    assert.equal(status, 200);
+    assert.deepEqual(body.active, { attackers: false, countries: false });
+    assert.ok(body.attackers.length > 0);
+    const post = (headers, text) => fetch(demo.base + '/api/autoblock', { method: 'POST', headers, body: text });
+    assert.equal((await post({ 'Content-Type': 'text/plain' }, '{"attackers":true}')).status, 403);
+    assert.equal((await post({ 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' }, '{}')).status, 403);
+    assert.equal((await post({ 'Content-Type': 'application/json' }, '{"attackers":true}')).status, 409);
+    assert.equal((await fetch(demo.base + '/api/overview', { method: 'POST' })).status, 405);
+    assert.equal((await fetch(demo.base + '/autoblock.js')).status, 200);
+  } finally {
+    await demo.stop();
+  }
+  const server = await start({ GATEWAY_IP: '127.0.0.1', DATA_DIR: folder() });
+  try {
+    const post = text => fetch(server.base + '/api/autoblock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text });
+    const refused = await post('{"attackers":true}');
+    assert.equal(refused.status, 400);
+    assert.match((await refused.json()).error, /UNIFI_API_KEY/);
+    assert.equal((await post('inte json')).status, 400);
+    assert.deepEqual((await (await post('{"allow":["no"]}')).json()).settings.allow, ['SE', 'NO']);
+    assert.equal((await server.get('/health')).body.autoblock.attackers, false);
+  } finally {
+    await server.stop();
+  }
+});

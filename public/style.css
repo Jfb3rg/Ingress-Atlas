@@ -336,3 +336,25 @@ dialog .host-action:hover{background:var(--pressed-bg);color:var(--strong)}
 .crowdsec-badge{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid var(--line);border-radius:999px;font-size:10px;font-weight:650;color:var(--cyan);vertical-align:1px}
 @media(max-width:850px){.crowdsec-grid{grid-template-columns:1fr}.crowdsec-side{grid-template-columns:repeat(2,minmax(0,1fr));padding:0 16px}}
 @media(max-width:575px){.crowdsec-side{grid-template-columns:1fr;padding:0 12px}.crowdsec-message{margin-inline:12px}.crowdsec-foot{padding-inline:12px}}
+.autoblock{margin-top:15px}
+.autoblock .section-head .muted{display:block}
+.autoblock-switches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 16px 12px}
+.switch{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.switch input{position:absolute;opacity:0;width:1px;height:1px}
+.switch i{flex:none;width:40px;height:22px;border-radius:999px;background:var(--muted);position:relative;transition:background .15s}
+.switch i::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+.switch input:checked+i{background:var(--cyan)}
+.switch input:checked+i::after{transform:translateX(18px)}
+.switch input:focus-visible+i{outline:2px solid var(--cyan);outline-offset:2px}
+.switch input:disabled~*{opacity:.55}
+.switch strong,.switch small{display:block}
+.switch small{color:var(--muted);font-size:12px;margin-top:3px}
+.autoblock-allow{padding:0 16px 12px;font-size:13px}
+.autoblock-allow div{display:flex;gap:8px;margin:6px 0 4px;max-width:460px}
+.autoblock-allow input{flex:1;min-width:0;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--text);font:inherit}
+.autoblock-list{padding:0 0 6px}
+.autoblock-list summary{padding:4px 16px 8px;cursor:pointer;font-size:13px}
+.autoblock-list .table-wrap{max-height:360px;overflow:auto}
+@media(max-width:575px){.autoblock-switches{grid-template-columns:1fr;padding-inline:12px}.autoblock-allow{padding-inline:12px}}
+.autoblock-allow button{border:1px solid var(--control-line);background:var(--control-bg);color:var(--text);border-radius:8px;padding:7px 14px;font-weight:600}
+.autoblock-allow button:disabled{opacity:.55;cursor:default}

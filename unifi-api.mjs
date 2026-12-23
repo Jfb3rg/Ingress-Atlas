@@ -11,7 +11,7 @@ function post(url, body, options) {
   return call('POST', url, body, options);
 }
 
-function call(method, url, body, { apiKey, verifyTls, timeoutMs }) {
+export function call(method, url, body, { apiKey, verifyTls, timeoutMs }) {
   const payload = body === undefined ? '' : JSON.stringify(body);
   const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
   return new Promise((resolve, reject) => {
@@ -40,8 +40,9 @@ function call(method, url, body, { apiKey, verifyTls, timeoutMs }) {
         }
         if (response.statusCode === 404) return reject(new Error('UniFi har inte adressen ' + url.pathname + ' (HTTP 404)'));
         if (response.statusCode < 200 || response.statusCode >= 300) {
-          return reject(new Error('UniFi svarade HTTP ' + response.statusCode));
+          return reject(new Error('UniFi svarade HTTP ' + response.statusCode + reason(text)));
         }
+        if (method === 'DELETE' && !text.trim()) return resolve(null);
         try {
           resolve(JSON.parse(text));
         } catch {
@@ -53,6 +54,26 @@ function call(method, url, body, { apiKey, verifyTls, timeoutMs }) {
     req.on('error', reject);
     req.end(payload || undefined);
   });
+}
+
+// The integration API explains a refused change in "message".
+function reason(text) {
+  try {
+    const { message } = JSON.parse(text);
+    return typeof message === 'string' && message ? ': ' + message.slice(0, 300) : '';
+  } catch {
+    return '';
+  }
+}
+
+// The integration API wants the site's own id, not the short name used by the classic API.
+export async function unifiSiteId(url, site, options) {
+  const document = await call('GET', new URL('/proxy/network/integration/v1/sites', url), undefined, options);
+  const sites = [document, document?.data, document?.data?.data].find(Array.isArray) ?? [];
+  const match = sites.find(entry => entry.internalReference === site) ??
+    sites.find(entry => String(entry.name ?? '').toLowerCase() === site.toLowerCase()) ?? (sites.length === 1 ? sites[0] : null);
+  if (!match?.id) throw new Error('hittade inte siten ' + site);
+  return match.id;
 }
 
 function milliseconds(value) {
@@ -297,13 +318,10 @@ export function unifiClients({ url, apiKey, site = 'default', verifyTls = false,
   const list = document => [document, document?.data, document?.data?.data].find(Array.isArray) ?? [];
 
   async function integration() {
-    const sites = list(await get('/proxy/network/integration/v1/sites'));
-    const match = sites.find(entry => entry.internalReference === site) ??
-      sites.find(entry => String(entry.name ?? '').toLowerCase() === site.toLowerCase()) ?? (sites.length === 1 ? sites[0] : null);
-    if (!match?.id) throw new Error('hittade inte siten ' + site);
+    const id = await unifiSiteId(base, site, options);
     const clients = [];
     for (let offset = 0; offset < 5_000; offset += 200) {
-      const document = await get('/proxy/network/integration/v1/sites/' + encodeURIComponent(match.id) + '/clients?offset=' + offset + '&limit=200');
+      const document = await get('/proxy/network/integration/v1/sites/' + encodeURIComponent(id) + '/clients?offset=' + offset + '&limit=200');
       const page = list(document);
       clients.push(...page.map(client => ({ ip: client.ipAddress ?? client.ip, name: clientName(client), raw: client })));
       if (page.length < 200 || clients.length >= Number(document?.totalCount ?? Infinity)) break;
