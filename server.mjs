@@ -13,6 +13,7 @@ import { openDevices } from './devices.mjs';
 import { createHostDetails } from './host.mjs';
 import { createNotifier, safeNotifyConfig } from './notify.mjs';
 import { createAutoblock, safeAutoblockConfig } from './autoblock.mjs';
+import { createAuth } from './auth.mjs';
 import { createCrowdsec, createCrowdsecView, safeCrowdsecConfig } from './crowdsec.mjs';
 
 const env = process.env;
@@ -63,6 +64,8 @@ function knownHost(header) {
 
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
+  ['/login', ['login.html', 'text/html; charset=utf-8']],
+  ['/login.js', ['login.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/theme.js', ['theme.js', 'text/javascript; charset=utf-8']],
@@ -80,6 +83,7 @@ const assets = new Map([
 if (!demo) mkdirSync(data, { recursive: true });
 const store = openStore(demo ? ':memory:' : join(data, 'atlas.sqlite'), { retentionDays: days, flowDetailHours });
 const { database } = store;
+const auth = createAuth(database, env);
 const devices = openDevices(database, {
   names: env.DEVICE_NAMES ?? '',
   // The geo folder is the one Unraid maps to appdata, so the names file can be edited there.
@@ -492,24 +496,52 @@ function json(response, value, status = 200) {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   response.end(JSON.stringify(value));
 }
-// The only change the panel can make. A page on another site cannot send JSON here without asking first (CORS), and
+function page(response, [content, type]) {
+  // The start page is either the panel or the login, so the browser must never show an old copy of it.
+  response.writeHead(200, { 'Content-Type': type, 'Cache-Control': type.startsWith('text/html') ? 'no-store' : 'no-cache' });
+  response.end(content);
+}
+// Everything the panel can send. A page on another site cannot send JSON here without asking first (CORS), and
 // this server never says yes to that.
-async function changeAutoblock(request, response) {
+const posts = new Map([
+  ['/api/login', (request, response, body) => {
+    const { cookie, status, wait, error } = auth.login(request, body?.password);
+    if (wait) response.setHeader('Retry-After', wait);
+    if (!cookie) return json(response, { error }, status);
+    response.setHeader('Set-Cookie', cookie);
+    json(response, { ok: true });
+  }],
+  ['/api/logout', (request, response) => {
+    response.setHeader('Set-Cookie', auth.logout(request));
+    json(response, { ok: true });
+  }],
+  ['/api/autoblock', async (request, response, body) => {
+    if (demo) return json(response, { error: 'Går inte att ändra i demoläget.' }, 409);
+    try {
+      autoblock.update(body);
+    } catch (error) {
+      return json(response, { error: error.message }, 400);
+    }
+    await syncAutoblock();
+    json(response, autoblockView());
+  }],
+]);
+async function receive(request, response) {
   if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '') ||
     !['same-origin', undefined].includes(request.headers['sec-fetch-site'])) return json(response, { error: 'Ej tillåtet' }, 403);
-  if (demo) return json(response, { error: 'Går inte att ändra i demoläget.' }, 409);
+  if (request.url !== '/api/login' && !auth.allowed(request)) return json(response, { error: 'Logga in först.' }, 401);
   let text = '';
+  let body;
   try {
     for await (const chunk of request) {
       text += chunk;
       if (text.length > 10_000) return json(response, { error: 'För stor begäran' }, 413);
     }
-    autoblock.update(JSON.parse(text));
-  } catch (error) {
-    return json(response, { error: error instanceof SyntaxError ? 'Ogiltig begäran' : error.message }, 400);
+    body = JSON.parse(text);
+  } catch {
+    return json(response, { error: 'Ogiltig begäran' }, 400);
   }
-  await syncAutoblock();
-  json(response, autoblockView());
+  await posts.get(request.url)(request, response, body);
 }
 createServer((request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -518,14 +550,21 @@ createServer((request, response) => {
   if (!knownHost(request.headers.host)) {
     return json(response, { error: 'Okänd adress. Öppna panelen med IP-adressen, eller lägg till namnet i ALLOWED_HOSTS.' }, 403);
   }
-  if (request.method === 'POST' && request.url === '/api/autoblock') {
-    return void changeAutoblock(request, response).catch(error => {
-      console.error('Automatisk spärr:', error.message);
+  if (request.method === 'POST' && posts.has(request.url)) {
+    return void receive(request, response).catch(error => {
+      console.error(request.url + ':', error.message);
       if (!response.headersSent) json(response, { error: 'Något gick fel' }, 500);
     });
   }
   if (request.method !== 'GET' || !request.url?.startsWith('/')) return json(response, { error: 'Ej tillåtet' }, 405);
   const url = new URL('http://localhost' + request.url);
+  const asset = assets.get(url.pathname);
+  // Without a login only the files of the page itself (the same as on GitHub) and a bare "ok" for Docker are served.
+  if (!auth.allowed(request) && !(url.pathname === '/api/blocklist.txt' && auth.keyAllowed(request, url))) {
+    if (url.pathname === '/health') return json(response, { ok: true });
+    if (!asset) return json(response, { error: 'Logga in först.' }, 401);
+    if (url.pathname === '/') return page(response, assets.get('/login'));
+  }
   // Write queued events first so the panel always shows everything received so far.
   if (url.pathname === '/health' || url.pathname.startsWith('/api/')) store.flush();
   const intake = { received, stored, lastSeen, flowPackets, flowEvents, lastFlow };
@@ -534,7 +573,7 @@ createServer((request, response) => {
       ok: true, version, revision: env.BUILD_REVISION ?? 'local', demo, geoSource, asnSource,
       retentionDays: days, latestStored: mostRecent.get().time, ...intake, notifications: notifier.status, unifiApi: unifiStatus(),
       crowdsec: crowdsecStatus(), autoblock: autoblock.status(),
-      storage: store.status(), maintenance,
+      storage: store.status(), login: auth.status, maintenance,
     });
   }
   if (url.pathname === '/debug/syslog') return json(response, { received, stored, unparsed });
@@ -551,7 +590,7 @@ createServer((request, response) => {
     if (!actions.has(action)) return json(response, { error: 'Okänt trafikfilter' }, 400);
     if (!Number.isInteger(page) || page < 1 || page > maxPage) return json(response, { error: 'Okänd sida' }, 400);
     return json(response, {
-      version, demo, geo: demo || Boolean(cityDb), geoSource, asnSource, home,
+      version, demo, login: auth.enabled, geo: demo || Boolean(cityDb), geoSource, asnSource, home,
       latestStored: mostRecent.get().time, retentionDays: days, ...intake, unifiApi: unifiStatus(), ...overview(period, action, page),
     });
   }
@@ -605,11 +644,10 @@ createServer((request, response) => {
     if (sort !== 'events' && sort !== 'data') return json(response, { error: 'Okänd sortering' }, 400);
     return json(response, { demo, sort, devices: deviceOverview(period, action, sort) });
   }
-  const asset = assets.get(url.pathname);
   if (!asset) return json(response, { error: 'Sidan finns inte' }, 404);
-  response.writeHead(200, { 'Content-Type': asset[1], 'Cache-Control': 'no-cache' });
-  response.end(asset[0]);
+  page(response, asset);
 }).listen(webPort, '0.0.0.0', () => console.log('Ingress Atlas HTTP ' + webPort));
+if (!demo && !auth.enabled) console.log('Panelen är olåst. Välj ett lösenord i ATLAS_PASSWORD.');
 if (notifier.status.enabled) {
   console.log('Pushaviseringar via ntfy är på');
   notifier.notify({ title: 'Ingress Atlas är igång', message: 'Version ' + version + '. Pushaviseringar fungerar.', priority: 2, tags: ['white_check_mark'] });

@@ -8,6 +8,8 @@ services:
       - "${ATLAS_BIND_IP:-0.0.0.0}:${ATLAS_IPFIX_PORT:-2055}:2055/udp"
     environment:
       GATEWAY_IP: "${GATEWAY_IP:-}"
+      ATLAS_PASSWORD: "${ATLAS_PASSWORD:-}"
+      ATLAS_API_KEY: "${ATLAS_API_KEY:-}"
       ALLOWED_HOSTS: "${ALLOWED_HOSTS:-}"
       DEMO_MODE: "${DEMO_MODE:-0}"
       HOME_LAT: "${HOME_LAT:-62}"
