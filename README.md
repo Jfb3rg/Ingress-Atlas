@@ -18,6 +18,14 @@ curl -fL https://raw.githubusercontent.com/Jfb3rg/Ingress-Atlas/main/unraid/ingr
 
 Containern sparar SQLite i Docker-volymen `ingress-atlas-data`, så historiken finns kvar efter en imageuppdatering. Standardlagringen är 30 dagar. Om din befintliga mall har **Lagringstid i dagar** satt till 7, ändra värdet till **30** under **Edit → Advanced View**. Historiken fylls på från de händelser som finns kvar. För att hålla databasen liten skrivs händelser i omgångar en gång per sekund, och IPFIX-flöden som är äldre än 24 timmar slås varje timme ihop till en rad per timme och kombination av adresser, port och status. Antalet flöden räknas fortfarande med, men exakt tid inom timmen sparas inte. Ändra gränsen med **Detaljerade flöden i timmar** (`FLOW_DETAIL_HOURS`). Appen städar automatiskt varje timme: händelser äldre än lagringstiden tas bort, liksom UniFi-flöden som bara behövdes för att inte räkna dubbelt, och inlärda enhetsnamn som inte setts på 90 dagar (eller lagringstiden om den är längre). Namn från `DEVICE_NAMES` och `devices.txt` rörs aldrig. En gång per dygn krymps databasfilen om minst en fjärdedel av den är tom plats. Senaste städningen syns i `/health` under `maintenance`. Webbpanelen innehåller IP-adresser och är avsedd för ditt betrodda LAN. Behåll alla tre portarna på LAN-sidan.
 
+Går det inte att skriva till databasen, till exempel för att disken är full, behåller appen upp till 50 000 händelser i minnet och försöker igen var femte sekund. Kön försvinner om containern startas om innan det lyckas. Läget syns i `/health` under `storage`.
+
+### Öppna panelen med ett namn
+
+Panelen svarar bara när den öppnas med en IP-adress eller `localhost`. Det hindrar en skadlig webbsida från att nå panelen genom din webbläsare. Vill du använda ett namn, till exempel `tower.local` eller en egen domän via en proxy, lägger du det i variabeln `ALLOWED_HOSTS` (flera namn skiljs med kommatecken). Finns inte fältet i Unraid lägger du till det med **Add another Path, Port, Variable, Label or Device**, **Config Type** `Variable` och **Key** `ALLOWED_HOSTS`. Det här är ingen inloggning: alla på ditt LAN kan fortfarande öppna panelen, så lägg inte ut den på internet utan inloggning framför.
+
+### Lägg till NetFlow-porten i en äldre installation
+
 Om du uppdaterar en redan installerad container, välj **Docker → Ingress-Atlas → Edit → Add another Path, Port, Variable, Label or Device** och lägg till **Port**. Sätt **Container Port** och **Host Port** till **2055** och välj **UDP**. Klicka på **Save** och sedan **Apply**.
 
 ## Ställ in loggar från UCG Fiber

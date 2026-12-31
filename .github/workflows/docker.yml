@@ -9,6 +9,7 @@ on:
       - GEO-DATA.md
       - .dockerignore
       - package.json
+      - package-lock.json
       - '*.mjs'
       - public/**
       - test/**
@@ -21,6 +22,7 @@ on:
       - GEO-DATA.md
       - .dockerignore
       - package.json
+      - package-lock.json
       - '*.mjs'
       - public/**
       - test/**

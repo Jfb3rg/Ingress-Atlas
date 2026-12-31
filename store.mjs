@@ -6,9 +6,13 @@ const columns = 'ts, source, destination, protocol, port, kind, label, country, 
 // Rows that differ only in receive time within the same hour are merged into one row with a hit count.
 const flowKey = 'source, destination, protocol, port, label, action, direction, peer';
 
+// SQLITE_TOOBIG, SQLITE_CONSTRAINT, SQLITE_MISMATCH and values that cannot be stored at all: the row is wrong, not the disk.
+const badRow = error => error.code !== 'ERR_SQLITE_ERROR' || [18, 19, 20].includes(error.errcode & 0xff);
+
 const bytes = value => Number.isSafeInteger(value) && value > 0 ? value : 0;
 
-export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batchSize = 500, flushMs = 1000 } = {}) {
+export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batchSize = 500, flushMs = 1000,
+  retryMs = 5000, maxQueue = 50_000 } = {}) {
   const database = new DatabaseSync(path);
   database.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=3000;');
   database.exec([
@@ -50,31 +54,63 @@ export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batc
   ].join(' '));
   const removeDetailed = database.prepare('DELETE FROM events WHERE ' + detailed);
 
+  // Rows wait here until they are safely written. A failed write keeps them and is tried again after retryMs.
   const queue = [];
+  const status = { dropped: 0, lastError: null };
   let timer = null;
+  const schedule = ms => { timer ??= setTimeout(flush, ms).unref(); };
+  // SQLite ends the transaction by itself after some errors (a full disk, for example), and then ROLLBACK fails too.
+  function rollback() {
+    try {
+      database.exec('ROLLBACK');
+    } catch { /* no transaction left to undo */ }
+  }
   function flush() {
     clearTimeout(timer);
     timer = null;
     if (!queue.length) return 0;
-    const rows = queue.splice(0);
-    database.exec('BEGIN');
+    let refused = 0;
+    let refusal = null;
     try {
-      for (const row of rows) insert.run(...row);
+      database.exec('BEGIN');
+      for (const row of queue) {
+        try {
+          insert.run(...row);
+        } catch (error) {
+          // A row SQLite can never accept is skipped, so it cannot hold up all the others for ever.
+          if (!badRow(error)) throw error;
+          refused++;
+          refusal = error.message;
+        }
+      }
       database.exec('COMMIT');
     } catch (error) {
-      database.exec('ROLLBACK');
-      console.error('SQLite:', error.message);
+      rollback();
+      if (status.lastError !== error.message) console.error('SQLite: ' + error.message + '. Händelserna behålls och sparas senare.');
+      status.lastError = error.message;
+      schedule(retryMs);
       return 0;
     }
-    return rows.length;
+    if (refused) console.error('SQLite: ' + refused + ' ogiltiga händelser hoppades över: ' + refusal);
+    const written = queue.length - refused;
+    queue.length = 0;
+    status.dropped += refused;
+    status.lastError = null;
+    return written;
   }
   function save(event, ts, geo = {}) {
     queue.push([ts, event.source, event.destination ?? null, event.protocol ?? null, event.port ?? null,
       event.kind, event.label ?? null, geo.country ?? null, geo.city ?? null, geo.network ?? null,
       geo.lon ?? null, geo.lat ?? null, event.action, event.direction, event.peer ?? null, event.hits ?? 1,
       bytes(event.upload), bytes(event.download)]);
-    if (queue.length >= batchSize) flush();
-    else timer ??= setTimeout(flush, flushMs).unref();
+    // Only a long-lasting failure fills the queue; then the oldest events give way so memory use stays bounded.
+    if (queue.length > maxQueue) {
+      queue.shift();
+      status.dropped++;
+    }
+    // After a failed write the retry timer decides, so a broken disk is not tried again for every new event.
+    if (queue.length >= batchSize && !status.lastError) flush();
+    else schedule(flushMs);
   }
   // Deletes expired history and folds flows older than flowDetailHours into hourly rows.
   function compact(now = Date.now()) {
@@ -88,7 +124,7 @@ export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batc
       database.exec('COMMIT');
       return { removed, folded };
     } catch (error) {
-      database.exec('ROLLBACK');
+      rollback();
       throw error;
     }
   }
@@ -116,7 +152,8 @@ export function openStore(path, { retentionDays = 30, flowDetailHours = 24, batc
   }
   function close() {
     flush();
+    clearTimeout(timer);
     database.close();
   }
-  return { database, save, flush, compact, tidy, size, close };
+  return { database, save, flush, compact, tidy, size, close, status: () => ({ ...status, queued: queue.length }) };
 }

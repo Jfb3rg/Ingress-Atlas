@@ -52,6 +52,15 @@ const options = {
   wanInterfaces: new Set((env.WAN_INTERFACES ?? '').split(',').map(item => item.trim()).filter(Boolean)),
 };
 
+// Names the panel may be opened with, besides IP addresses and localhost. Without this check a web page elsewhere could
+// point its own name at this server (DNS rebinding) and read or change the panel through a browser on the home network.
+const allowedHosts = new Set(['localhost', ...(env.ALLOWED_HOSTS ?? '').split(/[\s,;]+/)
+  .map(name => name.toLowerCase().replace(/^https?:\/\//, '').replace(/[:/].*$/, '')).filter(Boolean)]);
+function knownHost(header) {
+  const name = String(header ?? '').toLowerCase().replace(/:\d+$/, '');
+  return allowedHosts.has(name) || isIP(name.replace(/^\[(.*)\]$/, '$1')) !== 0;
+}
+
 const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
@@ -506,6 +515,9 @@ createServer((request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('Content-Security-Policy', "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+  if (!knownHost(request.headers.host)) {
+    return json(response, { error: 'Okänd adress. Öppna panelen med IP-adressen, eller lägg till namnet i ALLOWED_HOSTS.' }, 403);
+  }
   if (request.method === 'POST' && request.url === '/api/autoblock') {
     return void changeAutoblock(request, response).catch(error => {
       console.error('Automatisk spärr:', error.message);
@@ -522,7 +534,7 @@ createServer((request, response) => {
       ok: true, version, revision: env.BUILD_REVISION ?? 'local', demo, geoSource, asnSource,
       retentionDays: days, latestStored: mostRecent.get().time, ...intake, notifications: notifier.status, unifiApi: unifiStatus(),
       crowdsec: crowdsecStatus(), autoblock: autoblock.status(),
-      maintenance,
+      storage: store.status(), maintenance,
     });
   }
   if (url.pathname === '/debug/syslog') return json(response, { received, stored, unparsed });
