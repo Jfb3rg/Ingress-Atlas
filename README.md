@@ -1,6 +1,6 @@
 # Ingress Atlas
 
-Ingress Atlas visar rapporterad internettrafik från en UniFi Cloud Gateway Fiber på en lokal karta. Du kan välja de senaste 15 minuterna, 1 timme, 24 timmar, 7 dagar, 14 dagar eller 30 dagar och filtrera på blockerad trafik och trafikflöden. Kartans pulser följer trafikens riktning. Klicka på en kartpunkt eller extern IP för att se händelsens detaljer. Webbpanelen kommer ihåg ditt valda tidsintervall och trafikfilter när sidan laddas om. **Senaste händelser** visar 20 rader per sida, och versionsnumret står uppe till vänster.
+Ingress Atlas visar rapporterad internettrafik från en UniFi Cloud Gateway Fiber på en lokal karta. Du kan välja de senaste 15 minuterna, 1 timme, 24 timmar, 7 dagar, 14 dagar eller 30 dagar och filtrera på blockerad trafik och trafikflöden. Kartans pulser följer trafikens riktning. Klicka på en kartpunkt eller extern IP för att se händelsens detaljer. Webbpanelen kommer ihåg ditt valda tidsintervall och trafikfilter när sidan laddas om. Alla listor är minimerade när sidan öppnas; klicka på en rubrik för att öppna eller minimera listan. **Senaste händelser** visar 20 rader per sida, och versionsnumret står uppe till vänster.
 
 ## Starta på Unraid
 

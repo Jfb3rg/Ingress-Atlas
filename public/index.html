@@ -16,6 +16,7 @@
   <script defer src="/autoblock.js"></script>
   <script defer src="/crowdsec.js"></script>
   <script defer src="/host.js"></script>
+  <script defer src="/fold.js"></script>
 </head>
 <body>
   <header class="top">
@@ -78,14 +79,14 @@
         <div class="legend event-legend"><span><i></i>Blockerat</span><span><i></i>IPS-blockerat</span><span><i></i>Trafikflöde</span><span><i></i>Din region</span><a id="geo-credit" hidden href="https://db-ip.com/" target="_blank" rel="noopener noreferrer">Geodata från DB-IP</a></div>
       </section>
       <aside class="rankings" aria-label="Topplistor">
-        <section class="panel ranking"><h2>Länder</h2><ol id="country"></ol></section>
-        <section class="panel ranking"><h2>Destinationsportar</h2><ol id="port"></ol></section>
-        <section class="panel ranking"><h2>Externa IP-adresser</h2><ol id="source"></ol></section>
+        <section class="panel ranking" data-fold><h2><button type="button" class="fold" aria-expanded="false">Länder</button></h2><ol id="country"></ol></section>
+        <section class="panel ranking" data-fold><h2><button type="button" class="fold" aria-expanded="false">Destinationsportar</button></h2><ol id="port"></ol></section>
+        <section class="panel ranking" data-fold><h2><button type="button" class="fold" aria-expanded="false">Externa IP-adresser</button></h2><ol id="source"></ol></section>
       </aside>
     </div>
-    <section class="panel trends" aria-labelledby="trends-title">
+    <section class="panel trends" data-fold aria-labelledby="trends-title">
       <header class="section-head">
-        <div><h2 id="trends-title">Trender</h2><span class="muted" id="trends-note">Blockerat och IPS-larm jämfört med perioden innan</span></div>
+        <div><h2 id="trends-title"><button type="button" class="fold" aria-expanded="false">Trender</button></h2><span class="muted" id="trends-note">Blockerat och IPS-larm jämfört med perioden innan</span></div>
       </header>
       <div class="trend-cards" id="trend-cards"></div>
       <div class="trend-grid">
@@ -108,9 +109,9 @@
       </div>
       <p class="trend-foot muted" id="trend-foot"></p>
     </section>
-    <section class="panel threats" aria-labelledby="threats-title">
+    <section class="panel threats" data-fold aria-labelledby="threats-title">
       <header class="section-head">
-        <div><h2 id="threats-title">Värsta angripare</h2><span class="muted" id="threats-note">IPS-larm och blockerad trafik under vald period</span></div>
+        <div><h2 id="threats-title"><button type="button" class="fold" aria-expanded="false">Värsta angripare</button></h2><span class="muted" id="threats-note">IPS-larm och blockerad trafik under vald period</span></div>
         <div class="threat-actions">
           <button type="button" id="copy-blocklist" title="Kopiera alla adresser, en per rad">Kopiera blocklista</button>
           <button type="button" id="copy-blocklist-comma" title="Kopiera alla adresser, separerade med komma">Kopiera med komma</button>
@@ -132,9 +133,9 @@
         </div>
       </div>
     </section>
-    <section class="panel autoblock" aria-labelledby="autoblock-title">
+    <section class="panel autoblock" data-fold aria-labelledby="autoblock-title">
       <header class="section-head">
-        <div><h2 id="autoblock-title">Automatisk spärr i UniFi</h2><span class="muted" id="autoblock-state">Hämtar läget…</span></div>
+        <div><h2 id="autoblock-title"><button type="button" class="fold" aria-expanded="false">Automatisk spärr i UniFi</button></h2><span class="muted" id="autoblock-state">Hämtar läget…</span></div>
       </header>
       <p class="crowdsec-message" id="autoblock-message" role="status" aria-live="polite" hidden></p>
       <div class="autoblock-switches">
@@ -155,9 +156,9 @@
       </details>
       <p class="crowdsec-foot muted">Spärren stoppar bara nya anslutningar utifrån. Svar på sådant du själv öppnar, som Usenet, webb och streaming, släpps alltid igenom. Svenska adresser spärras aldrig.</p>
     </section>
-    <section class="panel crowdsec" aria-labelledby="crowdsec-title">
+    <section class="panel crowdsec" data-fold aria-labelledby="crowdsec-title">
       <header class="section-head crowdsec-head">
-        <div><h2 id="crowdsec-title">CrowdSec-spärrar</h2><span class="muted" id="crowdsec-note">Det som <code>cscli decisions list</code> visar, hämtat från CrowdSec</span></div>
+        <div><h2 id="crowdsec-title"><button type="button" class="fold" aria-expanded="false">CrowdSec-spärrar</button></h2><span class="muted" id="crowdsec-note">Det som <code>cscli decisions list</code> visar, hämtat från CrowdSec</span></div>
         <nav class="crowdsec-tabs" aria-label="Vilka spärrar som visas">
           <button type="button" data-crowdsec-tab="own" aria-pressed="true">Egna <span id="crowdsec-own-count"></span></button>
           <button type="button" data-crowdsec-tab="matches" aria-pressed="false">Har besökt dig <span id="crowdsec-match-count"></span></button>
@@ -182,9 +183,9 @@
         <p class="crowdsec-foot muted" id="crowdsec-foot"></p>
       </div>
     </section>
-    <section class="panel devices" aria-labelledby="devices-title">
+    <section class="panel devices" data-fold aria-labelledby="devices-title">
       <header class="section-head devices-head">
-        <div><h2 id="devices-title">Enheter hemma</h2><span id="device-count" class="muted"></span></div>
+        <div><h2 id="devices-title"><button type="button" class="fold" aria-expanded="false">Enheter hemma</button></h2><span id="device-count" class="muted"></span></div>
         <nav class="device-sort" aria-label="Sortera enheter">
           <button type="button" data-device-sort="events" aria-pressed="true">Händelser</button>
           <button type="button" data-device-sort="data" aria-pressed="false">Datamängd</button>
@@ -194,8 +195,8 @@
       <p class="empty" id="no-devices" hidden>Ingen trafik från dina enheter under den valda perioden.</p>
       <p class="device-hint muted">Namn hämtas från UniFi-loggen. Enheter utan namn visas med IP-adress; ge dem namn i <code>devices.txt</code> i geo-mappen (appdata/ingress-atlas/geo) eller i variabeln <code>DEVICE_NAMES</code>. Datamängd (↑ uppladdat, ↓ nedladdat) kommer från IPFIX-flöden.</p>
     </section>
-    <section class="panel history">
-      <header class="section-head"><h2>Senaste händelser</h2><span id="last-seen" class="muted"></span></header>
+    <section class="panel history" data-fold>
+      <header class="section-head"><h2><button type="button" class="fold" aria-expanded="false">Senaste händelser</button></h2><span id="last-seen" class="muted"></span></header>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Tid</th><th>Enhet</th><th>Extern IP</th><th>Plats</th><th>Port</th><th>Riktning</th><th>Status</th></tr></thead>

@@ -62,6 +62,7 @@ const assets = new Map([
   ['/trends.js', ['trends.js', 'text/javascript; charset=utf-8']],
   ['/autoblock.js', ['autoblock.js', 'text/javascript; charset=utf-8']],
   ['/crowdsec.js', ['crowdsec.js', 'text/javascript; charset=utf-8']],
+  ['/fold.js', ['fold.js', 'text/javascript; charset=utf-8']],
   ['/world.svg', ['world.svg', 'image/svg+xml']],
   ['/country-labels.json', ['country-labels.json', 'application/json; charset=utf-8']],
   ['/icon.svg', ['icon.svg', 'image/svg+xml']],

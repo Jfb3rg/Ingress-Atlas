@@ -358,3 +358,18 @@ dialog .host-action:hover{background:var(--pressed-bg);color:var(--strong)}
 @media(max-width:575px){.autoblock-switches{grid-template-columns:1fr;padding-inline:12px}.autoblock-allow{padding-inline:12px}}
 .autoblock-allow button{border:1px solid var(--control-line);background:var(--control-bg);color:var(--text);border-radius:8px;padding:7px 14px;font-weight:600}
 .autoblock-allow button:disabled{opacity:.55;cursor:default}
+
+/* Minimised lists (public/fold.js): only the heading and any problem message show until opened */
+[data-fold]:not([data-open])>:not(h2,.section-head,.crowdsec-message),[data-fold]:not([data-open])>.section-head>:is(nav,.threat-actions){display:none}
+[data-fold]>h2,[data-fold]>.section-head{position:relative}
+.fold{display:inline-flex;align-items:center;gap:9px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left}
+.fold::before{content:"";flex:none;width:7px;height:7px;margin:0 2px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(-45deg)}
+.fold[aria-expanded=true]::before{transform:rotate(45deg)}
+/* The whole heading row is clickable */
+.fold::after{content:"";position:absolute;inset:0;border-radius:13px}
+[data-fold]>h2>.fold::after{inset:-12px -14px}
+.fold:hover{color:var(--cyan)}
+.fold:focus-visible{outline:0}
+.fold:focus-visible::after{outline:2px solid var(--cyan);outline-offset:-2px}
+[data-fold]>.section-head>:is(nav,.threat-actions){position:relative;z-index:1}
+.rankings{align-items:start}
