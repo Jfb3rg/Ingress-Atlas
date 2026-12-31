@@ -99,3 +99,56 @@ test('keeps upload and download bytes when flows are folded into hourly rows', (
   assert.deepEqual(rows, [{ hits: 4, upload: 3000, download: 12 }]);
   store.close();
 });
+
+const stored = store => store.database.prepare('SELECT COUNT(*) AS n FROM events').get().n;
+// Makes every insert fail the way a full disk does, until the returned function is called.
+function breakWrites(database) {
+  const page = database.prepare('PRAGMA page_count').get().page_count;
+  database.exec('PRAGMA max_page_count=' + page);
+  return () => database.exec('PRAGMA max_page_count=1000000');
+}
+
+test('keeps events when a write fails and stores each of them once afterwards', async () => {
+  const store = openStore(':memory:', { batchSize: 10_000, flushMs: 60_000, retryMs: 20 });
+  const repair = breakWrites(store.database);
+  const label = 'x'.repeat(500);
+  for (let i = 0; i < 200; i++) store.save({ ...flow('8.8.8.8'), label }, 1000 + i);
+  assert.equal(store.flush(), 0);
+  assert.equal(stored(store), 0, 'a half-written batch is undone');
+  assert.match(store.status().lastError, /full/);
+  assert.equal(store.status().queued, 200);
+
+  store.save(flow('1.1.1.1'), 2000);
+  repair();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(stored(store), 201, 'the retry runs by itself');
+  assert.deepEqual(store.status(), { dropped: 0, lastError: null, queued: 0 });
+  store.close();
+});
+
+test('a lasting failure drops the oldest events instead of filling the memory', () => {
+  const store = openStore(':memory:', { batchSize: 10_000, flushMs: 60_000, retryMs: 60_000, maxQueue: 100 });
+  const repair = breakWrites(store.database);
+  const label = 'x'.repeat(1000);
+  for (let i = 0; i < 100; i++) store.save({ ...flow('8.8.8.8'), label }, 1000 + i);
+  assert.equal(store.flush(), 0);
+  for (let i = 100; i < 130; i++) store.save({ ...flow('8.8.8.8'), label }, 1000 + i);
+  assert.equal(store.status().queued, 100);
+  assert.equal(store.status().dropped, 30);
+  repair();
+  assert.equal(store.flush(), 100);
+  assert.equal(store.database.prepare('SELECT MIN(ts) AS ts FROM events').get().ts, 1030);
+  store.close();
+});
+
+test('an event SQLite refuses does not hold up the others', () => {
+  const store = openStore(':memory:', { flushMs: 60_000 });
+  store.save(flow('8.8.8.8'), 1000);
+  store.save({ ...flow('8.8.4.4'), kind: null }, 1001);
+  store.save({ ...flow('8.8.4.4'), label: {} }, 1002);
+  store.save(flow('1.1.1.1'), 1003);
+  assert.equal(store.flush(), 2);
+  assert.deepEqual(rows(store.database).map(row => row.peer), ['8.8.8.8', '1.1.1.1']);
+  assert.deepEqual(store.status(), { dropped: 2, lastError: null, queued: 0 });
+  store.close();
+});

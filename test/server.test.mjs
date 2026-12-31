@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createSocket } from 'node:dgram';
-import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -814,6 +814,29 @@ test('spärrpanelen: läses med GET, ändras bara med JSON från samma sida', as
     assert.equal((await post('inte json')).status, 400);
     assert.deepEqual((await (await post('{"allow":["no"]}')).json()).settings.allow, ['SE', 'NO']);
     assert.equal((await server.get('/health')).body.autoblock.attackers, false);
+  } finally {
+    await server.stop();
+  }
+});
+
+test('panelen svarar bara på IP-adresser, localhost och namn i ALLOWED_HOSTS', async () => {
+  const server = await start({ DEMO_MODE: '1', ALLOWED_HOSTS: 'Tower.local, https://atlas.example.se/' });
+  const status = (host, options = {}) => new Promise((resolve, reject) => {
+    const request = httpRequest(server.base + (options.path ?? '/health'), { method: options.method, headers: { ...options.headers, Host: host } },
+      response => { response.resume(); resolve(response.statusCode); });
+    request.on('error', reject);
+    request.end(options.body);
+  });
+  try {
+    for (const host of ['192.168.1.50:8091', '192.168.1.50', '[::1]:8080', '[fd00::5]', 'localhost:8080', 'tower.local:8091', 'TOWER.LOCAL', 'atlas.example.se']) {
+      assert.equal(await status(host), 200, host);
+    }
+    for (const host of ['evil.example', 'evil.example:8091', '192.168.1.50.evil.example', 'atlas.example.se.evil.example', 'localhost.evil.example']) {
+      assert.equal(await status(host), 403, host);
+    }
+    assert.equal(await status('evil.example', { path: '/' }), 403);
+    assert.equal(await status('evil.example:8091', { path: '/api/autoblock', method: 'POST', body: '{"attackers":true}',
+      headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' } }), 403);
   } finally {
     await server.stop();
   }
