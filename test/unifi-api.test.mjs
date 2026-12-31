@@ -14,7 +14,7 @@ test('reads blocked flow rows and skips allowed ones', () => {
   assert.equal(flow.hits, 4);
   assert.equal(flow.time, 1_765_000_000_000);
   assert.deepEqual(flow.event, {
-    source: '203.0.113.9', destination: '192.168.1.20', protocol: 'TCP', port: 22, kind: 'firewall',
+    source: '203.0.113.9', destination: '192.168.1.20', protocol: 'TCP', port: 22, sourcePort: 51234, kind: 'firewall',
     action: 'blocked', label: 'Block External (risk high)', directionHint: 'inbound', cef: true,
   });
   assert.equal(readFlowRow(row('b', 1, { action: 'allowed' })), null);

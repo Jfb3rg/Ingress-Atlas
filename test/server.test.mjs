@@ -599,6 +599,30 @@ describe('mottagning från routern', () => {
     }
   });
 
+  test('sena svar syns i listan men räknas inte som angrepp någonstans', async () => {
+    const syslogPort = await freeUdpPort();
+    const server = await realServer(folder(), { SYSLOG_PORT: String(syslogPort), AUTOBLOCK_MIN_HITS: '1' });
+    const line = 'CEF:0|Ubiquiti|UniFi Network|11|203|Blocked by Firewall|4|dst=192.168.1.20 proto=TCP UNIFIdirection=incoming ';
+    try {
+      await sendUdp(syslogPort, line + 'src=142.251.150.7 spt=443 dpt=51234');
+      await sendUdp(syslogPort, line + 'src=45.33.32.156 spt=443 dpt=22');
+      await waitFor(async () => (await server.get('/health')).body, body => body.stored === 2);
+      const { body } = await server.get('/api/overview?period=15m');
+      assert.deepEqual([body.totals.count, body.totals.blocked], [2, 1]);
+      assert.equal(body.events.find(event => event.remote === '142.251.150.7').action, 'reply');
+      const blocked = (await server.get('/api/overview?period=15m&action=blocked')).body;
+      assert.deepEqual(blocked.events.map(event => event.remote), ['45.33.32.156']);
+      const toplists = (await server.get('/api/toplists?period=1h')).body;
+      assert.deepEqual(toplists.attackers.map(row => row.address), ['45.33.32.156']);
+      assert.equal(await (await fetch(server.base + '/api/blocklist.txt?period=1h')).text(), '45.33.32.156\n');
+      assert.equal((await server.get('/api/trends?period=1h')).body.current.hits, 1);
+      const reply = (await server.get('/api/host?ip=142.251.150.7')).body;
+      assert.deepEqual([reply.count, reply.blocked, reply.signatures.length], [1, 0, 0]);
+    } finally {
+      await server.stop();
+    }
+  });
+
   test('paket från andra adresser än routern ignoreras', async () => {
     const syslogPort = await freeUdpPort();
     const server = await realServer(folder(), { SYSLOG_PORT: String(syslogPort), GATEWAY_IP: '127.0.0.2' });

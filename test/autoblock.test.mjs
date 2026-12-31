@@ -86,6 +86,7 @@ test('väljer bara utländska publika adresser med tillräckligt många inkomman
     ...attackers,
     { ip: '192.168.1.5', country: 'CN' }, { ip: '45.33.9.1', country: 'CN', hits: 3 }, { ip: '45.33.9.2' },
     { ip: '45.33.9.3', country: 'CN', direction: 'outbound' }, { ip: '45.33.9.4', country: 'CN', action: 'unknown', kind: 'flow' },
+    { ip: '45.33.9.7', country: 'CN', action: 'reply' },
     { ip: '45.33.9.5', country: 'CN', ago: 8 * 86_400_000 }, { ip: '45.33.9.6', country: 'CN' }, { ip: '2a00::1', country: 'CN' },
     { ip: '47.0.0.1', country: 'BR', kind: 'ips', action: 'allowed', hits: 10 },
   ]), null, {}, { skip: ip => ip === '45.33.9.6' });

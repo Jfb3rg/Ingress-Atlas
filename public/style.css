@@ -393,3 +393,6 @@ dialog .host-action:hover{background:var(--pressed-bg);color:var(--strong)}
   .top .brand{white-space:nowrap}
   .top-actions{margin-left:auto}
 }
+.route.reply{stroke:var(--muted)}
+.map-marker .marker-dot.reply{fill:var(--muted)}
+.kind.reply{color:var(--muted)}

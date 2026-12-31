@@ -74,6 +74,8 @@ Läget visas längst ner i panelen och i `/health` under `unifiApi`. `/debug/uni
 
 Under kartan listas de externa adresser, länder och portar som gett IPS-larm eller blockerats under vald period. Adresser med flest IPS-larm står först. **Kopiera** bredvid en adress kopierar den, och **Kopiera blocklista** kopierar alla adresser i perioden, en per rad (eller med komma). Samma lista finns som text på `/api/blocklist.txt?period=24h` (perioder: `15m`, `1h`, `24h`, `7d`, `14d`, `30d`), till exempel för en IP-grupp i UniFi eller ett skript.
 
+**Sena svar räknas inte som angrepp.** När du surfar svarar webbservern från sin egen port, oftast 443. Kommer svaret efter att anslutningen har stängts blockerar gatewayen det, fast det inte är ett angrepp. Inkommande blockeringar från en port under 1024 till en tillfällig port (32768 eller högre) visas därför som **Sent svar** och räknas inte bland blockeringar, angripare, trender, aviseringar eller i den automatiska spärren. IPS-larm räknas alltid. Händelser som sparades före version 0.1.44 ändras inte utan försvinner när de blir för gamla.
+
 ## Automatisk spärr i UniFi
 
 Panelen **Automatisk spärr i UniFi** har två reglage som båda är av från början. De kräver `UNIFI_API_KEY`, skapad av en administratör som får ändra i Network, och UniFi Network 10 eller senare.
