@@ -168,6 +168,7 @@ describe('demoläge (minnesdatabas)', () => {
     assert.equal((await server.get('/api/toplists?period=2h')).status, 400);
     assert.equal((await fetch(server.base + '/api/blocklist.txt?period=x')).status, 400);
     assert.equal((await fetch(server.base + '/toplists.js')).status, 200);
+    assert.equal((await fetch(server.base + '/fold.js')).status, 200);
   });
 
   test('/api/trends jämför perioden med perioden innan', async () => {
