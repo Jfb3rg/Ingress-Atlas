@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ipList, parseUniFi } from '../unifi.mjs';
+import { classifyFlow, ipList, parseUniFi } from '../unifi.mjs';
 
 const options = {
   excluded: ipList('8.8.4.0/24'),
@@ -78,4 +78,28 @@ test('skips unrelated traffic, local or excluded sources, and unknown destinatio
   assert.equal(parseUniFi(cef + 'msg=Something was blocked.', options), null);
   assert.equal(parseUniFi(cef.replace('Blocked by Firewall', 'Admin Accessed UniFi Network') +
     'src=8.8.8.8 dst=192.168.1.1', options), null);
+});
+
+test('a late reply from a web server is no attack, but anything that could be one still is', () => {
+  const action = change => classifyFlow({ source: '142.251.150.7', destination: '192.168.1.1', protocol: 'TCP', sourcePort: 443, port: 51234,
+    kind: 'firewall', action: 'blocked', directionHint: 'inbound', ...change }, options).action;
+  assert.equal(action({}), 'reply');
+  assert.equal(action({ protocol: 'UDP', port: 32768 }), 'reply');
+  assert.equal(action({ port: 22 }), 'blocked', 'source port 443 does not hide a scan of real services');
+  assert.equal(action({ port: 8443 }), 'blocked');
+  assert.equal(action({ sourcePort: 51000 }), 'blocked');
+  assert.equal(action({ sourcePort: null }), 'blocked');
+  assert.equal(action({ port: null }), 'blocked');
+  assert.equal(action({ kind: 'ips' }), 'blocked', 'IPS alerts always count');
+  assert.equal(action({ action: 'allowed' }), 'allowed');
+  assert.equal(action({ source: '192.168.1.1', destination: '142.251.150.7', directionHint: 'outbound' }), 'blocked');
+});
+
+test('reads the source port from both syslog formats', () => {
+  const cef = 'CEF:0|Ubiquiti|UniFi Network|11|203|Blocked by Firewall|4|proto=TCP src=142.251.150.7 spt=443 dst=192.168.1.1 dpt=51234';
+  assert.equal(parseUniFi(cef, options).action, 'reply');
+  assert.equal(parseUniFi(cef.replace('spt=443', 'spt=50123'), options).action, 'blocked');
+  const packet = '[WAN_LOCAL-D-4001] DESCR="Block" IN=eth4 OUT= SRC=142.251.150.7 DST=192.168.1.1 PROTO=TCP SPT=443 DPT=51234';
+  assert.equal(parseUniFi(packet, options).action, 'reply');
+  assert.equal(parseUniFi(packet.replace('DPT=51234', 'DPT=23'), options).action, 'blocked');
 });

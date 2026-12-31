@@ -25,7 +25,7 @@ const markerNodes = new Map();
 const markerEvents = new Map();
 let period = choice('period', buttons.map(button => button.dataset.period), '15m');
 let action = choice('action', actionButtons.map(button => button.dataset.action), 'all');
-const actions = { blocked: 'Blockerat', allowed: 'Tillåtet', unknown: 'Trafikflöde' };
+const actions = { blocked: 'Blockerat', allowed: 'Tillåtet', unknown: 'Trafikflöde', reply: 'Sent svar' };
 const directions = { inbound: 'Inkommande', outbound: 'Utgående' };
 let page = 1;
 const columnNames = [...document.querySelectorAll('.history thead th')].map(th => th.textContent);

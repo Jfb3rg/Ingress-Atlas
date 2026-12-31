@@ -120,6 +120,7 @@ export function readFlowRow(row) {
       destination: to,
       protocol: row.protocol ?? null,
       port: port(destination.port ?? row.dst_port),
+      sourcePort: port(source.port ?? row.src_port),
       kind: ips ? 'ips' : 'firewall',
       action: 'blocked',
       label: row.ips?.signature ? String(row.ips.signature) :

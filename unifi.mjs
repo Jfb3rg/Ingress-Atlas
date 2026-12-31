@@ -67,6 +67,7 @@ function readCef(line) {
     destination: address(fields.dst, fields.UNIFIdstIp, fields.UNIFIdstClientIp, sentence?.[2], intrusion?.[2]),
     protocol: fields.proto,
     port: port(fields.dpt),
+    sourcePort: port(fields.spt),
     kind: ips ? 'ips' : 'firewall',
     action: allow ? 'allowed' : 'blocked',
     label: ips ? fields.UNIFIipsSignature : policy,
@@ -86,7 +87,7 @@ function readPacket(line) {
   const rule = line.match(/(?:^|[\s[\]\\])([A-Za-z][\w-]*?)(?:-([ADR])-\d+|-\d+-([ADR]))(?=[\s[\]\\]|$)/i);
   const packet = line.match(/(?:^|[\s\\])\[([A-Za-z][\w-]*)\\?\]\s+(Block|Drop|Deny|Reject|Allow|Accept)\b([^\r\n]*?)\s+IN=/i);
   if (!rule && !packet) return null;
-  const fields = Object.fromEntries([...line.matchAll(/\b(IN|SRC|DST|PROTO|DPT)=([^\s]*)/gi)].map(([, key, value]) => [key.toUpperCase(), value]));
+  const fields = Object.fromEntries([...line.matchAll(/\b(IN|SRC|DST|PROTO|SPT|DPT)=([^\s]*)/gi)].map(([, key, value]) => [key.toUpperCase(), value]));
   const zone = rule?.[1] ?? packet[1];
   const allow = rule ? (rule[2] ?? rule[3]).toUpperCase() === 'A' : /^(allow|accept)$/i.test(packet[2]);
   const directionHint = /^(WAN_(?:IN|LOCAL|LAN|DMZ|VPN|HOTSPOT|GUEST|INTERNAL|GATEWAY)|Internet_to_|EXTERNAL_)/i.test(zone) ? 'inbound' :
@@ -96,6 +97,7 @@ function readPacket(line) {
     destination: fields.DST,
     protocol: fields.PROTO,
     port: port(fields.DPT),
+    sourcePort: port(fields.SPT),
     kind: 'firewall',
     action: allow ? 'allowed' : 'blocked',
     label: line.match(/\bDESCR="([^"]*)"/)?.[1] ?? (rule ? rule[0].trim().replace(/^\[/, '') : packet[2] + packet[3]),
@@ -105,6 +107,15 @@ function readPacket(line) {
 }
 
 const localAddress = ipList('10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16,fc00::/7,fe80::/10');
+
+// A web server answers from its own port (443, for example) to the temporary port the home device used. When the
+// answer comes after the connection was closed, the gateway blocks it, but it is no attack. Both ends must fit: an
+// attacker can pick any source port, yet nothing at home normally listens on the temporary ports (32768 and up).
+// IPS alerts always count.
+function lateReply(event, inbound) {
+  return inbound && event.action === 'blocked' && event.kind !== 'ips' &&
+    event.sourcePort > 0 && event.sourcePort < 1024 && event.port >= 32768;
+}
 
 export function classifyFlow(event, { excluded, destinations, wanInterfaces }) {
   if (!isIP(event.source ?? '') || !isIP(event.destination ?? '')) return null;
@@ -131,7 +142,8 @@ export function classifyFlow(event, { excluded, destinations, wanInterfaces }) {
     destination: event.destination,
     peer,
     direction: inbound ? 'inbound' : 'outbound',
-    action: event.action,
+    // Everything that counts attacks looks for 'blocked', so an action of its own keeps late replies out.
+    action: lateReply(event, inbound) ? 'reply' : event.action,
     protocol: event.protocol?.slice(0, 12).toUpperCase() ?? null,
     port: event.port,
     kind: event.kind,
