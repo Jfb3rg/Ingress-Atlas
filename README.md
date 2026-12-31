@@ -20,9 +20,20 @@ Containern sparar SQLite i Docker-volymen `ingress-atlas-data`, så historiken f
 
 Går det inte att skriva till databasen, till exempel för att disken är full, behåller appen upp till 50 000 händelser i minnet och försöker igen var femte sekund. Kön försvinner om containern startas om innan det lyckas. Läget syns i `/health` under `storage`.
 
+### Lösenord till panelen
+
+Välj ett lösenord i fältet **Lösenord till panelen** (`ATLAS_PASSWORD`). Då måste man logga in för att se eller ändra något. Webbläsaren kommer ihåg inloggningen i 30 dagar, och **Logga ut** finns överst i panelen. Utan lösenord är panelen öppen för alla på ditt LAN, och en varning visas överst.
+
+Finns inte fältet i Unraid? Öppna **Docker → Ingress-Atlas → Edit** och välj **Add another Path, Port, Variable, Label or Device**. Sätt **Config Type** till `Variable`, **Key** till `ATLAS_PASSWORD` och **Value** till ditt lösenord. Klicka på **Add** och sedan **Apply**. Glömmer du lösenordet byter du det på samma ställe. Ett nytt lösenord loggar ut alla.
+
+- Efter fem fel lösenord från samma adress måste man vänta, först 30 sekunder och sedan allt längre, högst 15 minuter.
+- Med `http://` skickas lösenordet okrypterat över ditt nätverk. Använd ett lösenord som du inte har någon annanstans, och nå panelen utifrån via VPN eller en proxy med HTTPS.
+- Utan inloggning svarar `/health` bara `{"ok":true}`. Det räcker för Docker och övervakning. Logga in för att se resten.
+- Ett skript eller en brandvägg som hämtar `/api/blocklist.txt` kan använda en egen nyckel, `ATLAS_API_KEY` (minst 16 tecken, till exempel från `openssl rand -hex 24`). Skicka den i huvudet `X-API-Key` eller `Authorization: Bearer`, eller i adressen: `/api/blocklist.txt?period=7d&key=NYCKELN`. Nyckeln ger inte tillgång till något annat.
+
 ### Öppna panelen med ett namn
 
-Panelen svarar bara när den öppnas med en IP-adress eller `localhost`. Det hindrar en skadlig webbsida från att nå panelen genom din webbläsare. Vill du använda ett namn, till exempel `tower.local` eller en egen domän via en proxy, lägger du det i variabeln `ALLOWED_HOSTS` (flera namn skiljs med kommatecken). Finns inte fältet i Unraid lägger du till det med **Add another Path, Port, Variable, Label or Device**, **Config Type** `Variable` och **Key** `ALLOWED_HOSTS`. Det här är ingen inloggning: alla på ditt LAN kan fortfarande öppna panelen, så lägg inte ut den på internet utan inloggning framför.
+Panelen svarar bara när den öppnas med en IP-adress eller `localhost`. Det hindrar en skadlig webbsida från att nå panelen genom din webbläsare. Vill du använda ett namn, till exempel `tower.local` eller en egen domän via en proxy, lägger du det i variabeln `ALLOWED_HOSTS` (flera namn skiljs med kommatecken). Finns inte fältet i Unraid lägger du till det med **Add another Path, Port, Variable, Label or Device**, **Config Type** `Variable` och **Key** `ALLOWED_HOSTS`. Välj också ett lösenord om panelen ska kunna nås utifrån, och använd HTTPS.
 
 ### Lägg till NetFlow-porten i en äldre installation
 
@@ -74,7 +85,7 @@ Panelen visar vad som skulle spärras innan du slår på något. Listan och län
 
 Reglerna gäller bara trafik från zonen **External**, bara utpekade adresser eller länder och bara **nya** anslutningar. Svar på det du själv öppnar släpps alltså igenom, även från ett spärrat land. Varje regel skapas avstängd, läses tillbaka och kontrolleras innan den slås på. Appen ändrar eller tar bara bort regler som den själv har skapat, men lägger sina regler först i ordningen. Svenska adresser, adresser med okänt land, IPv6-adresser och adresserna i `EXCLUDED_IPS` och `WAN_DESTINATIONS` spärras inte.
 
-Pausar du en av reglerna i UniFi förblir den pausad. `AUTOBLOCK=0` är ett nödstopp som håller allt avstängt och tar bort reglerna. Övriga variabler: `AUTOBLOCK_MIN_HITS`, `AUTOBLOCK_DAYS`, `AUTOBLOCK_MAX`, `AUTOBLOCK_COUNTRY_MIN` och `AUTOBLOCK_ALLOW_COUNTRIES`. Läget finns i `/health` under `autoblock` och på `/api/autoblock`. Webbpanelen har ingen inloggning, så alla på ditt LAN kan ändra reglagen.
+Pausar du en av reglerna i UniFi förblir den pausad. `AUTOBLOCK=0` är ett nödstopp som håller allt avstängt och tar bort reglerna. Övriga variabler: `AUTOBLOCK_MIN_HITS`, `AUTOBLOCK_DAYS`, `AUTOBLOCK_MAX`, `AUTOBLOCK_COUNTRY_MIN` och `AUTOBLOCK_ALLOW_COUNTRIES`. Läget finns i `/health` under `autoblock` och på `/api/autoblock`. Utan `ATLAS_PASSWORD` kan alla på ditt LAN ändra reglagen.
 
 ## Trender och angrepp per land
 

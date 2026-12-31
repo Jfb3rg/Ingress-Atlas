@@ -841,3 +841,46 @@ test('panelen svarar bara på IP-adresser, localhost och namn i ALLOWED_HOSTS', 
     await server.stop();
   }
 });
+
+test('med ATLAS_PASSWORD krävs inloggning för allt utom själva sidan och ett kort /health', async () => {
+  const key = 'nyckel-for-blocklistan';
+  const server = await start({ DEMO_MODE: '1', ATLAS_PASSWORD: 'hemligt ord', ATLAS_API_KEY: key });
+  const get = (path, headers = {}) => fetch(server.base + path, { headers });
+  const post = (path, body, headers = {}) => fetch(server.base + path,
+    { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  const secret = ['/api/overview', '/api/toplists', '/api/blocklist.txt', '/api/trends', '/api/host?ip=203.0.113.22', '/api/autoblock',
+    '/api/crowdsec', '/api/devices', '/debug/syslog', '/debug/unifi'];
+  try {
+    for (const path of secret) assert.equal((await get(path)).status, 401, path);
+    assert.deepEqual(await (await get('/health')).json(), { ok: true });
+    const start = await get('/');
+    assert.equal(start.headers.get('cache-control'), 'no-store');
+    assert.match(await start.text(), /id="login"/);
+    assert.equal((await post('/api/autoblock', { attackers: true })).status, 401);
+
+    assert.equal((await get('/api/blocklist.txt?key=' + key)).status, 200);
+    assert.equal((await get('/api/blocklist.txt', { 'X-API-Key': key })).status, 200);
+    for (const path of secret.filter(path => !path.includes('blocklist'))) {
+      assert.equal((await get(path, { 'X-API-Key': key })).status, 401, 'nyckeln öppnar bara blocklistan: ' + path);
+    }
+
+    assert.equal((await post('/api/login', { password: 'fel' })).status, 401);
+    assert.equal((await post('/api/login', null)).status, 401);
+    assert.equal((await post('/api/login', { password: 'hemligt ord' }, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+    const login = await post('/api/login', { password: 'hemligt ord' });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    for (const path of secret) assert.equal((await get(path, { cookie })).status, 200, path);
+    assert.match(await (await get('/', { cookie })).text(), /id="map-view"/);
+    assert.equal((await (await get('/api/overview', { cookie })).json()).login, true);
+    const health = await (await get('/health', { cookie })).text();
+    assert.deepEqual(JSON.parse(health).login, { enabled: true, apiKey: true, lastError: null });
+    assert.equal(health.includes(key) || health.includes('hemligt'), false);
+    assert.equal((await post('/api/autoblock', { attackers: true }, { cookie })).status, 409);
+
+    assert.equal((await post('/api/logout', {}, { cookie })).status, 200);
+    assert.equal((await get('/api/overview', { cookie })).status, 401);
+  } finally {
+    await server.stop();
+  }
+});

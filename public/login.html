@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Logga in · Ingress Atlas</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/theme.js"></script>
+  <script defer src="/login.js"></script>
+</head>
+<body class="login-page">
+  <main class="panel login">
+    <div class="brand"><img src="/icon.svg" width="43" height="43" alt=""><div><h1>Ingress Atlas</h1><small>Logga in för att öppna panelen</small></div></div>
+    <form id="login" method="post">
+      <input type="text" name="username" value="ingress-atlas" autocomplete="username" hidden>
+      <label for="password">Lösenord</label>
+      <input type="password" id="password" name="password" autocomplete="current-password" required autofocus>
+      <button type="submit" id="submit">Logga in</button>
+      <p id="message" class="login-error" role="alert"></p>
+    </form>
+    <p class="muted">Glömt lösenordet? Det står i fältet <b>ATLAS_PASSWORD</b> i containerns inställningar.</p>
+  </main>
+</body>
+</html>

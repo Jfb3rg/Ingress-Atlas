@@ -488,6 +488,8 @@ function renderStatusBar(data) {
 
 function render(data) {
   renderVersion(data.version);
+  get('logout').hidden = !data.login;
+  get('unlocked').hidden = data.login || data.demo;
   const status = get('status');
   status.textContent = data.demo ? 'Demoläge' : data.flowPackets ? 'IPFIX mottagen' : data.received ? 'Syslog mottagen' :
     data.latestStored ? 'Sparad historik' : 'Väntar på trafikdata';
@@ -656,6 +658,8 @@ async function refresh() {
   void refreshDevices(requested);
   try {
     const response = await fetch('/api/overview?period=' + period + '&action=' + action + '&page=' + page, {signal: AbortSignal.timeout(6000)});
+    // Logged out, here or by a new password: the start page now shows the login.
+    if (response.status === 401) return location.reload();
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const data = await response.json();
     if (requested === revision) render(data);
@@ -698,4 +702,11 @@ get('page-prev').addEventListener('click', () => goToPage(page - 1));
 get('page-next').addEventListener('click', () => goToPage(page + 1));
 
 void refresh();
+get('logout').addEventListener('click', async () => {
+  try {
+    await fetch('/api/logout', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}', signal: AbortSignal.timeout(6000)});
+  } finally {
+    location.reload();
+  }
+});
 setInterval(refresh, 3000);

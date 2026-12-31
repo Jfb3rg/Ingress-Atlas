@@ -373,3 +373,23 @@ dialog .host-action:hover{background:var(--pressed-bg);color:var(--strong)}
 .fold:focus-visible::after{outline:2px solid var(--cyan);outline-offset:-2px}
 [data-fold]>.section-head>:is(nav,.threat-actions){position:relative;z-index:1}
 .rankings{align-items:start}
+
+.unlocked{margin:0;padding:9px clamp(16px,4vw,60px);background:var(--warn-bg);border-bottom:1px solid var(--warn-line);color:var(--orange);font-size:13px;text-align:center}
+.login-page{display:grid;place-items:center;padding:16px}
+.login{width:min(380px,100%);margin:0;padding:24px;display:grid;gap:20px}
+.login h1{font-size:20px;letter-spacing:-.02em}
+.login form{display:grid;gap:8px}
+.login label{font-size:13px;font-weight:600}
+.login input{width:100%;padding:10px 12px;font:inherit;font-size:16px;color:var(--text);background:var(--nav-bg);border:1px solid var(--control-line);border-radius:8px}
+.login input[hidden],#logout[hidden]{display:none}
+.login input:focus-visible,.login button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.login button{margin-top:6px;padding:10px 12px;font-weight:650;color:var(--pressed-text);background:var(--pressed-bg);border:1px solid var(--control-line);border-radius:8px}
+.login button:hover:not(:disabled){background:var(--hover-bg)}
+.login button:disabled{opacity:.55;cursor:default}
+.login-error{min-height:1.5em;color:var(--orange);font-size:13px}
+@media(max-width:575px){
+  /* The buttons move to a row of their own when the status text leaves too little room. */
+  .top-inner{height:auto;min-height:62px;padding-block:9px;flex-wrap:wrap;gap:8px 10px}
+  .top .brand{white-space:nowrap}
+  .top-actions{margin-left:auto}
+}
