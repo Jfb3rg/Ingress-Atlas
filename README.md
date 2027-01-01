@@ -105,13 +105,14 @@ Appen kan skicka en avisering till din telefon via [ntfy](https://ntfy.sh), en g
 4. I Unraid: **Docker → Ingress-Atlas → Edit**, fyll i samma namn i **ntfy-ämne (pushaviseringar)** och tryck **Apply**.
 5. Efter omstarten kommer aviseringen **Ingress Atlas är igång**. Då fungerar det. `/health` visar under `notifications` hur många som skickats och eventuellt senaste fel.
 
-Du får en avisering när:
+Du får bara larm om sådant som är värt att titta på:
 
-- **ett IPS-larm** kommer in från UniFi (signatur, adress, land och mål), och
-- **samma adress försöker många gånger på kort tid**: som standard 20 blockerade försök eller IPS-larm inom 10 minuter, och
-- **en enhet hemma laddar upp mycket på kort tid**: som standard minst 2 000 MB (2 GB) inom 60 minuter, enligt IPFIX-flödena. Ändra gränsen med `NOTIFY_UPLOAD_MB` och `NOTIFY_UPLOAD_MINUTES`; `NOTIFY_UPLOAD_MB=0` stänger av larmet. En NAS som säkerhetskopierar till molnet kan behöva en högre gräns.
+- **Ett hot som UniFi upptäckte men släppte igenom** (signatur, adress, land och mål).
+- **En enhet hemma som laddar upp mycket på kort tid**: som standard minst 2 000 MB (2 GB) inom 60 minuter, enligt IPFIX-flödena. Högst ett larm per enhet och dygn. Ändra gränsen med `NOTIFY_UPLOAD_MB` och `NOTIFY_UPLOAD_MINUTES`; `NOTIFY_UPLOAD_MB=0` stänger av larmet.
 
-För att det aldrig ska bli spam skickas samma larm från samma adress högst en gång i timmen, och totalt högst 10 aviseringar per timme. Larm som hålls tillbaka räknas och nämns i nästa avisering. Gränserna ändras under **Advanced View** (`NOTIFY_SCAN_COUNT`, `NOTIFY_SCAN_MINUTES`, `NOTIFY_UPLOAD_MB`, `NOTIFY_UPLOAD_MINUTES`, `NOTIFY_COOLDOWN_MINUTES`, `NOTIFY_MAX_PER_HOUR`). Kör du en egen ntfy-server, ange den i `NTFY_URL` och vid behov en token i `NTFY_TOKEN`. Inga aviseringar skickas i demoläget.
+Försök som redan är stoppade syns i webbpanelen men ger inget larm. Vill du ha larm även om dem sätter du `NOTIFY_BLOCKED=1`. Då larmar appen också vid blockerade IPS-larm och när samma adress försöker många gånger på kort tid (`NOTIFY_SCAN_COUNT`, `NOTIFY_SCAN_MINUTES`). Det kan bli många larm.
+
+Samma larm från samma adress skickas högst en gång i timmen (`NOTIFY_COOLDOWN_MINUTES`), och totalt högst 10 per timme (`NOTIFY_MAX_PER_HOUR`). Larm som hålls tillbaka nämns i nästa avisering. Kör du en egen ntfy-server, ange den i `NTFY_URL` och vid behov en token i `NTFY_TOKEN`. Inga aviseringar skickas i demoläget.
 
 Om något är fel med ntfy-inställningarna, eller om ntfy inte går att nå, startar appen ändå. Aviseringarna stängs då bara av, och felet syns i `/health` under `notifications.lastError` och i containerns logg. Skriv gärna ämnet för hand i stället för att kopiera det, eftersom kopierad text kan få osynliga tecken eller ett långt streck (–) i stället för bindestreck (-). Appen tvättar bort sådana tecken, men ntfy-appen i telefonen gör det inte. Använd bara a–z, A–Z, siffror, - och _ (inte å, ä, ö).
 
