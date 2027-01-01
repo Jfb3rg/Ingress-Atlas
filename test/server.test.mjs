@@ -322,20 +322,23 @@ describe('databas på disk', () => {
     const server = await realServer(folder(), {
       SYSLOG_PORT: String(syslogPort), NTFY_URL: 'http://127.0.0.1:' + ntfy.address().port, NTFY_TOPIC: 'atlas-test',
     });
-    const line = 'Dec 06 00:40:48 Forsberg CEF:0|Ubiquiti|UniFi Network|11.0.104|200|Threat Detected|7|' +
-      'proto=TCP dpt=80 act=allowed UNIFIdirection=incoming src=85.217.140.40 dst=192.168.50.9 ' +
-      'UNIFIipsSignature=ET SCAN Testsignatur msg=A network intrusion attempt';
-    const sender = createSocket('udp4');
-    await new Promise(resolve => sender.send(line, syslogPort, '127.0.0.1', resolve));
-    sender.close();
-    for (let i = 0; i < 50 && pushes.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
-    assert.deepEqual(pushes.map(push => push.title), ['Ingress Atlas är igång', 'IPS-larm: ET SCAN Testsignatur']);
-    assert.equal(pushes[1].topic, 'atlas-test');
-    const { body } = await server.get('/health');
-    assert.equal(body.notifications.enabled, true);
-    assert.equal(body.notifications.sent, 2);
-    await server.stop();
-    ntfy.close();
+    try {
+      const line = 'Dec 06 00:40:48 Forsberg CEF:0|Ubiquiti|UniFi Network|11.0.104|200|Threat Detected|7|' +
+        'proto=TCP dpt=80 act=allowed UNIFIdirection=incoming src=85.217.140.40 dst=192.168.50.9 ' +
+        'UNIFIipsSignature=ET SCAN Testsignatur msg=A network intrusion attempt';
+      const sender = createSocket('udp4');
+      await new Promise(resolve => sender.send(line, syslogPort, '127.0.0.1', resolve));
+      sender.close();
+      for (let i = 0; i < 50 && pushes.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 50));
+      assert.deepEqual(pushes.map(push => push.title), ['Ingress Atlas är igång', 'Hot släpptes igenom: ET SCAN Testsignatur']);
+      assert.equal(pushes[1].topic, 'atlas-test');
+      const { body } = await server.get('/health');
+      assert.equal(body.notifications.enabled, true);
+      assert.equal(body.notifications.sent, 2);
+    } finally {
+      await server.stop();
+      ntfy.close();
+    }
   });
   test('startar även med felaktigt ntfy-ämne eller ntfy-server som inte svarar', async () => {
     const bad = await realServer(folder(), { NTFY_TOPIC: 'atlas\u2013ä' });
@@ -343,7 +346,7 @@ describe('databas på disk', () => {
     assert.equal(body.notifications.enabled, false);
     assert.match(body.notifications.lastError, /NTFY_TOPIC/);
     await bad.stop();
-    const offline = await realServer(folder(), { NTFY_TOPIC: 'atlas-johan-x7k29q', NTFY_URL: 'http://127.0.0.1:9' });
+    const offline = await realServer(folder(), { NTFY_TOPIC: 'atlas-exempel-123', NTFY_URL: 'http://127.0.0.1:9' });
     for (let i = 0; i < 50 && !body?.notifications?.failed; i++) {
       await new Promise(resolve => setTimeout(resolve, 50));
       ({ body } = await offline.get('/health'));

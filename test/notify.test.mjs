@@ -28,10 +28,10 @@ test('aviseringar är av utan NTFY_TOPIC', () => {
 });
 
 test('ämnet tvättas från osynliga tecken, typografiska streck och citattecken', () => {
-  assert.equal(cleanTopic(' atlas\u2013johan-x7k29q\u200B '), 'atlas-johan-x7k29q');
-  assert.equal(cleanTopic('"atlas-johan-x7k29q"'), 'atlas-johan-x7k29q');
-  assert.equal(notifyConfig({ NTFY_TOPIC: '\uFEFFatlas-johan-x7k29q' }).topic, 'atlas-johan-x7k29q');
-  assert.equal(notifyConfig({ NTFY_TOPIC: 'atlas-johan-x7k29q', NTFY_URL: '' }).server, 'https://ntfy.sh');
+  assert.equal(cleanTopic(' atlas\u2013exempel-123\u200B '), 'atlas-exempel-123');
+  assert.equal(cleanTopic('"atlas-exempel-123"'), 'atlas-exempel-123');
+  assert.equal(notifyConfig({ NTFY_TOPIC: '\uFEFFatlas-exempel-123' }).topic, 'atlas-exempel-123');
+  assert.equal(notifyConfig({ NTFY_TOPIC: 'atlas-exempel-123', NTFY_URL: '' }).server, 'https://ntfy.sh');
 });
 
 test('ett felaktigt ämne stänger bara av aviseringar och syns i status', () => {
@@ -75,7 +75,7 @@ test('IPS-larm skickas till ntfy med svensk text, plats och token', async () => 
   assert.equal(sent[0].body.topic, 'atlas-test');
   assert.equal(sent[0].headers.Authorization, 'Bearer tk_abc');
   assert.equal(sent[0].body.topic, 'atlas-test');
-  assert.equal(sent[0].body.title, 'IPS-larm: ET SCAN Suspicious inbound');
+  assert.equal(sent[0].body.title, 'Hot släpptes igenom: ET SCAN Suspicious inbound');
   assert.match(sent[0].body.message, /203\.0\.113\.9 \(Frankfurt, Tyskland, Exempelnät\)/);
   assert.match(sent[0].body.message, /mot 192\.168\.1\.10:443 TCP/);
   assert.equal(notifier.status.sent, 1);
@@ -86,11 +86,11 @@ test('samma IPS-larm från samma adress skickas bara en gång per timme', async 
   for (let i = 0; i < 50; i++) notifier.observe(ips, {}, 1000 + i * minute / 2);
   notifier.observe(ips, {}, 1000 + 61 * minute);
   await settle();
-  assert.equal(sent.filter(item => item.body.title.startsWith('IPS')).length, 2);
+  assert.equal(sent.filter(item => item.body.title.startsWith('Hot')).length, 2);
 });
 
 test('en adress som försöker många gånger snabbt ger ett skanningslarm', async () => {
-  const { notifier, sent } = setup({ NOTIFY_SCAN_COUNT: '5', NOTIFY_SCAN_MINUTES: '10' });
+  const { notifier, sent } = setup({ NOTIFY_BLOCKED: '1', NOTIFY_SCAN_COUNT: '5', NOTIFY_SCAN_MINUTES: '10' });
   for (let i = 0; i < 4; i++) notifier.observe(blocked, {}, i * minute);
   await settle();
   assert.equal(sent.length, 0);
@@ -102,7 +102,7 @@ test('en adress som försöker många gånger snabbt ger ett skanningslarm', asy
 });
 
 test('glesa försök räknas inte som skanning, och utgående trafik ignoreras', async () => {
-  const { notifier, sent } = setup({ NOTIFY_SCAN_COUNT: '3', NOTIFY_SCAN_MINUTES: '1' });
+  const { notifier, sent } = setup({ NOTIFY_BLOCKED: '1', NOTIFY_SCAN_COUNT: '3', NOTIFY_SCAN_MINUTES: '1' });
   for (let i = 0; i < 10; i++) notifier.observe(blocked, {}, i * 2 * minute);
   for (let i = 0; i < 10; i++) notifier.observe({ ...blocked, direction: 'outbound' }, {}, 100 * minute + i);
   for (let i = 0; i < 10; i++) notifier.observe({ ...blocked, kind: 'flow', action: 'unknown' }, {}, 200 * minute + i);
@@ -157,10 +157,13 @@ test('en enhet som laddar upp mycket inom fönstret ger ett uppladdningslarm med
   assert.equal(sent[0].title, 'Stor uppladdning från NAS');
   assert.match(sent[0].message, /NAS \(192\.168\.1\.57\) har laddat upp 1,1 GB de senaste 30 min/);
   assert.match(sent[0].message, /Senast till 8\.8\.8\.8/);
-  // Cooldown: more uploads within the hour give no new push.
-  upload(2_000_000_000, 45 * minute);
+  // Once a day per device: a long backup gives no new push until the next day.
+  for (let hours = 1; hours < 24; hours++) upload(2_000_000_000, 40 * minute + hours * 60 * minute);
   await settle();
   assert.equal(sent.length, 1);
+  upload(2_000_000_000, 41 * minute + 24 * 60 * minute);
+  await settle();
+  assert.equal(sent.length, 2);
 });
 
 test('uppladdningslarmet går att stänga av med NOTIFY_UPLOAD_MB=0', async () => {
@@ -170,4 +173,36 @@ test('uppladdningslarmet går att stänga av med NOTIFY_UPLOAD_MB=0', async () =
   await settle();
   assert.equal(sent.length, 0);
   assert.equal(notifyConfig({ NTFY_TOPIC: 'x' }).uploadMb, 2000);
+});
+
+test('det som redan är stoppat ger inget larm, även om antalet försök är inställt', async () => {
+  const { notifier, sent } = setup({ NOTIFY_SCAN_COUNT: '20' });
+  for (let i = 0; i < 500; i++) notifier.observe(blocked, {}, i * 1000);
+  for (let i = 0; i < 50; i++) notifier.observe({ ...ips, action: 'blocked', peer: '203.0.113.' + i }, {}, i * 1000);
+  await settle();
+  assert.equal(sent.length, 0);
+  assert.equal(notifier.status.suppressed, 0, 'och det tar ingen plats från viktiga larm');
+  notifier.observe(ips, {}, 600_000);
+  await settle();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].body.message, /släppte igenom/);
+
+  const all = setup({ NOTIFY_BLOCKED: '1' });
+  all.notifier.observe({ ...ips, action: 'blocked' }, {}, 1000);
+  await settle();
+  assert.equal(all.sent[0].body.title, 'IPS-larm: ET SCAN Suspicious inbound');
+});
+
+test('ett larm som inte kom fram skickas igen vid nästa händelse', async () => {
+  let works = false;
+  let tries = 0;
+  const notifier = createNotifier(notifyConfig({ NTFY_TOPIC: 'x' }), { send: async () => { tries++; return { ok: works, status: 500 }; }, log() {} });
+  notifier.observe(ips, {}, 1000);
+  await settle();
+  works = true;
+  notifier.observe(ips, {}, 2000);
+  await settle();
+  notifier.observe(ips, {}, 3000);
+  await settle();
+  assert.deepEqual([tries, notifier.status.sent, notifier.status.failed], [2, 1, 1]);
 });

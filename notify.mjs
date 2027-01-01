@@ -1,8 +1,11 @@
 // Optional push notifications to a phone through ntfy (https://ntfy.sh or a self-hosted ntfy server).
-// Off unless NTFY_TOPIC is set. Every limit below keeps a busy attack from turning into a flood of pushes.
+// Off unless NTFY_TOPIC is set. Only what needs attention is sent: a threat UniFi let through, and a device at home that
+// suddenly uploads a lot. Attempts the gateway already stopped arrive all day long and stay in the web panel, unless
+// NOTIFY_BLOCKED=1 asks for them too.
 
 const minute = 60_000;
 const hour = 60 * minute;
+const day = 24 * hour;
 const countries = new Intl.DisplayNames(['sv'], { type: 'region' });
 
 function whole(value, fallback, min, max, name) {
@@ -41,6 +44,7 @@ export function notifyConfig(env) {
     topic,
     token: (env.NTFY_TOKEN ?? '').trim() || null,
     ips: env.NOTIFY_IPS !== '0',
+    blocked: String(env.NOTIFY_BLOCKED ?? '').trim() === '1',
     scanCount: whole(env.NOTIFY_SCAN_COUNT, 20, 0, 100_000, 'NOTIFY_SCAN_COUNT'),
     scanMinutes: whole(env.NOTIFY_SCAN_MINUTES, 10, 1, 1440, 'NOTIFY_SCAN_MINUTES'),
     cooldownMinutes: whole(env.NOTIFY_COOLDOWN_MINUTES, 60, 1, 10_080, 'NOTIFY_COOLDOWN_MINUTES'),
@@ -120,10 +124,10 @@ export function createNotifier(config, {
   }
 
   // Returns true when a push was queued. A key that alerted within the cooldown, or a full hourly budget, is skipped.
-  function notify(key, message, time = now()) {
+  function notify(key, message, time = now(), cooldown = config.cooldownMinutes * minute) {
     if (key) {
       const last = lastAlert.get(key);
-      if (last !== undefined && time - last < config.cooldownMinutes * minute) return Promise.resolve(false);
+      if (last !== undefined && time - last < cooldown) return Promise.resolve(false);
     }
     while (recentSends.length && time - recentSends[0] >= hour) recentSends.shift();
     if (recentSends.length >= config.maxPerHour) {
@@ -140,6 +144,8 @@ export function createNotifier(config, {
       status.lastSent = time;
       return true;
     }, error => {
+      // It never reached the phone, so the next event may try again.
+      if (key) lastAlert.delete(key);
       status.failed++;
       status.lastError = String(error?.cause?.code ?? error?.message ?? error);
       try {
@@ -160,10 +166,10 @@ export function createNotifier(config, {
   function watch(event, geo, time) {
     const remote = event.peer ?? event.source;
     watchUpload(event, geo, time, remote);
-    if (event.kind === 'ips' && config.ips) {
+    if (event.kind === 'ips' && config.ips && (event.action !== 'blocked' || config.blocked)) {
       const signature = event.label || 'okänd signatur';
       notify('ips:' + remote + ':' + signature, {
-        title: 'IPS-larm: ' + signature.slice(0, 100),
+        title: (event.action === 'blocked' ? 'IPS-larm: ' : 'Hot släpptes igenom: ') + signature.slice(0, 100),
         message: [
           'Från ' + remote + ' (' + place(geo) + (geo?.network ? ', ' + geo.network : '') + ')',
           where(event),
@@ -174,7 +180,7 @@ export function createNotifier(config, {
       }, time);
     }
     // A scan is many unwanted inbound events from one address within a short window.
-    if (!config.scanCount || event.direction !== 'inbound' || (event.action !== 'blocked' && event.kind !== 'ips')) return;
+    if (!config.blocked || !config.scanCount || event.direction !== 'inbound' || (event.action !== 'blocked' && event.kind !== 'ips')) return;
     const window = config.scanMinutes * minute;
     const seen = (scans.get(remote) ?? []).filter(at => time - at < window);
     seen.push(time);
@@ -220,7 +226,8 @@ export function createNotifier(config, {
       ].join('\n'),
       priority: 4,
       tags: ['outbox_tray'],
-    }, time);
+      // Once a day per device is enough: a nightly backup would otherwise push every hour.
+    }, time, Math.max(day, config.cooldownMinutes * minute));
   }
 
   return { observe, notify: (message, time) => notify(null, message, time), status };
